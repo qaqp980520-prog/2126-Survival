@@ -402,6 +402,20 @@ func _test_failed_unload_preserves_terrain_adjacency() -> void:
 	mineral_registry.queue_free()
 	await process_frame
 
+func _physics_server_shape_snapshot(body: StaticBody3D) -> Dictionary:
+	if not is_instance_valid(body):
+		return {}
+	var body_rid: RID = body.get_rid()
+	var shape_count: int = PhysicsServer3D.body_get_shape_count(body_rid)
+	var snapshot: Dictionary = {
+		"shape_count": shape_count,
+		"collision_layer": PhysicsServer3D.body_get_collision_layer(body_rid)
+	}
+	if shape_count == 1:
+		snapshot["shape_rid"] = PhysicsServer3D.body_get_shape(body_rid, 0)
+		snapshot["shape_transform"] = PhysicsServer3D.body_get_shape_transform(body_rid, 0)
+	return snapshot
+
 func _test_failed_unload_preflight_preserves_corner_caps() -> void:
 	var now: int = int(Time.get_unix_time_from_system())
 	var mineral_registry: Node = Registry.new()
@@ -423,6 +437,7 @@ func _test_failed_unload_preflight_preserves_corner_caps() -> void:
 	assert(controller.load_chunk("terrain/cap/b", chunk_b, now))
 	assert(controller.load_chunk("terrain/cap/c", chunk_c, now))
 	assert(controller.load_chunk("terrain/cap/d", chunk_d, now))
+	await physics_frame
 
 	var patch_a: Node3D = chunk_a.get_node("TerrainPatch") as Node3D
 	var cap_manager: Node = controller.get("_terrain_transition_collider_manager") as Node
@@ -441,7 +456,10 @@ func _test_failed_unload_preflight_preserves_corner_caps() -> void:
 		assert(is_instance_valid(cap_collision) and cap_collision.is_inside_tree() and not cap_collision.disabled, "Every corner cap has an enabled collision-shape node in the physics tree")
 		var cap_shape: ConcavePolygonShape3D = cap_collision.shape as ConcavePolygonShape3D if is_instance_valid(cap_collision) else null
 		assert(is_instance_valid(cap_shape) and cap_shape.get_faces().size() >= 36, "Every corner cap owns a non-empty concave collision mesh")
-		cap_snapshots.append({"stable_id": stable_id, "corner": corner, "body": cap_body, "collision": cap_collision, "shape": cap_shape})
+		var cap_physics_snapshot: Dictionary = _physics_server_shape_snapshot(cap_body)
+		assert(int(cap_physics_snapshot.get("shape_count", -1)) == 1, "PhysicsServer3D registers exactly one shape for each corner-cap body")
+		assert(int(cap_physics_snapshot.get("collision_layer", -1)) == 1, "PhysicsServer3D reports the active collision layer for each corner-cap body")
+		cap_snapshots.append({"stable_id": stable_id, "corner": corner, "body": cap_body, "collision": cap_collision, "shape": cap_shape, "physics": cap_physics_snapshot})
 	var cap_count_before: int = int(cap_manager.call("get_corner_cap_count"))
 	assert(cap_count_before == 4 and cap_snapshots.size() == 4, "The junction owns exactly four distinct corner-cap bodies")
 
@@ -450,6 +468,7 @@ func _test_failed_unload_preflight_preserves_corner_caps() -> void:
 	var edge_bodies_before: Dictionary = {}
 	var edge_collision_nodes_before: Dictionary = {}
 	var edge_shapes_before: Dictionary = {}
+	var edge_physics_snapshots_before: Dictionary = {}
 	for edge_key_value in descriptors_before.keys():
 		var edge_key: String = str(edge_key_value)
 		var edge_body: StaticBody3D = controller.call("get_terrain_transition_collider", edge_key) as StaticBody3D
@@ -458,6 +477,10 @@ func _test_failed_unload_preflight_preserves_corner_caps() -> void:
 		assert(is_instance_valid(edge_collision) and edge_collision.is_inside_tree() and not edge_collision.disabled, "Every transition body has an enabled collision-shape node in the physics tree")
 		var edge_shape: BoxShape3D = edge_collision.shape as BoxShape3D if is_instance_valid(edge_collision) else null
 		assert(is_instance_valid(edge_shape) and edge_shape.size.x > 0.0 and edge_shape.size.y > 0.0 and edge_shape.size.z > 0.0, "Every transition collider owns positive box geometry")
+		var edge_physics_snapshot: Dictionary = _physics_server_shape_snapshot(edge_body)
+		assert(int(edge_physics_snapshot.get("shape_count", -1)) == 1, "PhysicsServer3D registers exactly one shape for each edge body")
+		assert(int(edge_physics_snapshot.get("collision_layer", -1)) == 1, "PhysicsServer3D reports the active collision layer for each edge body")
+		edge_physics_snapshots_before[edge_key] = edge_physics_snapshot
 		edge_bodies_before[edge_key] = edge_body
 		edge_collision_nodes_before[edge_key] = edge_collision
 		edge_shapes_before[edge_key] = edge_shape
@@ -467,6 +490,7 @@ func _test_failed_unload_preflight_preserves_corner_caps() -> void:
 	# Reject the unload during Binder preflight. The collider manager must not be synchronized or cleared.
 	patch_a.set("invalid_profile", true)
 	assert(not bool(controller.call("unload_chunk", "terrain/cap/d", now)), "Invalid remaining patch rejects unload during Binder preflight")
+	await physics_frame
 	assert(bool(controller.call("is_chunk_loaded", "terrain/cap/d")), "Rejected unload retains ownership of the departing chunk")
 	assert(controller.call("get_chunk_root", "terrain/cap/d") == chunk_d, "Rejected unload retains the exact departing root")
 	assert(controller.call("get_terrain_transition_descriptors") == descriptors_before, "Rejected preflight preserves every published seam descriptor")
@@ -484,6 +508,7 @@ func _test_failed_unload_preflight_preserves_corner_caps() -> void:
 		var current_cap_shape: ConcavePolygonShape3D = current_cap_collision.shape as ConcavePolygonShape3D if is_instance_valid(current_cap_collision) else null
 		assert(current_cap_shape == cap_snapshot["shape"], "Rejected preflight preserves the exact corner-cap collision resource")
 		assert(is_instance_valid(current_cap_shape) and current_cap_shape.get_faces().size() >= 36, "Rejected preflight retains complete corner-cap collision geometry")
+		assert(_physics_server_shape_snapshot(current_cap) == cap_snapshot["physics"], "Rejected preflight preserves the exact PhysicsServer3D shape RID, local transform, count, and collision layer for each corner cap")
 	for edge_key_value in edge_bodies_before.keys():
 		var edge_key: String = str(edge_key_value)
 		var current_edge_body: StaticBody3D = controller.call("get_terrain_transition_collider", edge_key) as StaticBody3D
@@ -495,6 +520,7 @@ func _test_failed_unload_preflight_preserves_corner_caps() -> void:
 		var current_edge_shape: BoxShape3D = current_edge_collision.shape as BoxShape3D if is_instance_valid(current_edge_collision) else null
 		assert(current_edge_shape == edge_shapes_before[edge_key_value], "Rejected preflight preserves the exact edge collision resource")
 		assert(is_instance_valid(current_edge_shape) and current_edge_shape.size.x > 0.0 and current_edge_shape.size.y > 0.0 and current_edge_shape.size.z > 0.0, "Rejected preflight retains positive edge collision geometry")
+		assert(_physics_server_shape_snapshot(current_edge_body) == edge_physics_snapshots_before[edge_key_value], "Rejected preflight preserves the exact PhysicsServer3D shape RID, local transform, count, and collision layer for each edge")
 
 	var rejected_report: Dictionary = controller.call("get_last_chunk_load_report")
 	assert(bool(rejected_report.get("recovery_required", false)), "Rejected Binder preflight exposes the shared lifecycle recovery barrier")
