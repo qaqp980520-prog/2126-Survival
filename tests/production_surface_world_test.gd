@@ -183,9 +183,11 @@ func _run() -> void:
 
 func _test_world_save_recovery_gate(save_payload: Dictionary, now_unix: int) -> void:
 	var previous_mine_director: Node = world.get("mine_director") as Node
-	var barrier_director := PendingRegistryPairDirector.new()
-	root.add_child(barrier_director)
-	world.set("mine_director", barrier_director)
+	var barrier_save_path: String = _test_user_path("registry_pair_barrier")
+	if not _claim_test_save_path(barrier_save_path):
+		_expect(false, "file-level barrier fixture claims a unique save family")
+		return
+	_expect(true, "file-level barrier fixture claims a unique save family")
 
 	var live_crate: Node = null
 	for candidate in world.chunk_controller.get_loaded_world_state_nodes():
@@ -207,6 +209,14 @@ func _test_world_save_recovery_gate(save_payload: Dictionary, now_unix: int) -> 
 		else:
 			_expect(false, "save-gate fixture reads a valid live object-state dictionary")
 
+	_expect(bool(world.call("save_game", barrier_save_path)), "file-level save succeeds before Registry-pair barrier injection")
+	var primary_bytes_before: PackedByteArray = FileAccess.get_file_as_bytes(barrier_save_path)
+	_expect(not primary_bytes_before.is_empty(), "file-level barrier fixture creates a non-empty valid primary")
+
+	var barrier_director := PendingRegistryPairDirector.new()
+	root.add_child(barrier_director)
+	world.set("mine_director", barrier_director)
+
 	var before_minerals: Dictionary = world.chunk_controller.call("to_save_dict")
 	var before_crops: Dictionary = world.crop_registry.call("to_save_dict")
 	var before_objects: Dictionary = world.object_state_registry.call("to_save_dict")
@@ -214,6 +224,21 @@ func _test_world_save_recovery_gate(save_payload: Dictionary, now_unix: int) -> 
 	var before_position: Vector3 = world.player.global_position
 	var before_seed: int = int(world.get("world_seed"))
 	var before_ids: PackedStringArray = world.chunk_controller.get_loaded_chunk_ids()
+
+	var blocked_file_save: bool = bool(world.call("save_game", barrier_save_path))
+	var blocked_file_save_report: Dictionary = world.call("get_last_save_report")
+	_expect(not blocked_file_save and str(blocked_file_save_report.get("phase", "")) == "recovery_barrier" and str(blocked_file_save_report.get("reason", "")) == "injected_pair_recovery", "file-level save is refused with the Registry-pair recovery barrier report")
+	var blocked_file_load: bool = bool(world.call("load_game", barrier_save_path))
+	var blocked_file_load_report: Dictionary = world.call("get_last_save_report")
+	_expect(not blocked_file_load and str(blocked_file_load_report.get("phase", "")) == "recovery_barrier" and str(blocked_file_load_report.get("reason", "")) == "injected_pair_recovery", "file-level load is refused with the Registry-pair recovery barrier report")
+	var primary_bytes_after: PackedByteArray = FileAccess.get_file_as_bytes(barrier_save_path)
+	_expect(primary_bytes_after == primary_bytes_before, "blocked file-level save/load preserve the exact primary save bytes")
+	_expect(world.chunk_controller.call("to_save_dict") == before_minerals, "blocked file-level save/load preserves mineral records")
+	_expect(world.crop_registry.call("to_save_dict") == before_crops, "blocked file-level save/load preserves crop records")
+	_expect(world.object_state_registry.call("to_save_dict") == before_objects, "blocked file-level save/load preserves world-object records")
+	_expect(world.inventory_bridge.call("serialize_inventory") == before_inventory, "blocked file-level save/load preserves inventory")
+	_expect(world.player.global_position.is_equal_approx(before_position) and int(world.get("world_seed")) == before_seed, "blocked file-level save/load preserves player position and world seed")
+	_expect(world.chunk_controller.get_loaded_chunk_ids() == before_ids, "blocked file-level save/load preserves the active chunk window")
 
 	var blocked_save: Dictionary = world.call("serialize_stream_state")
 	_expect(blocked_save.is_empty(), "world serialization is refused while Registry-pair recovery is pending")
@@ -238,6 +263,9 @@ func _test_world_save_recovery_gate(save_payload: Dictionary, now_unix: int) -> 
 	barrier_director.queue_free()
 	var resumed_payload: Dictionary = world.call("serialize_stream_state")
 	_expect(not resumed_payload.is_empty(), "world serialization resumes after the original Director is restored")
+	_expect(bool(world.call("save_game", barrier_save_path)), "file-level save resumes after the Registry-pair barrier is cleared")
+	_expect(bool(world.call("load_game", barrier_save_path)), "file-level load resumes after the Registry-pair barrier is cleared")
+	_cleanup_save_test_files(barrier_save_path)
 
 	var missing_api_director := Node.new()
 	root.add_child(missing_api_director)
@@ -1536,13 +1564,6 @@ func _rename_fail_primary_and_rollback(source_absolute: String, destination_abso
 	return DirAccess.rename_absolute(source_absolute, destination_absolute)
 
 
-func _rename_fail_primary_promotion(source_absolute: String, destination_absolute: String) -> int:
-	var primary_absolute: String = ProjectSettings.globalize_path(_promotion_fail_path)
-	if destination_absolute == primary_absolute and source_absolute.ends_with(".tmp"):
-		return ERR_CANT_CREATE
-	return DirAccess.rename_absolute(source_absolute, destination_absolute)
-
-
 func _rename_fail_temp_promotion(source_absolute: String, destination_absolute: String) -> int:
 	var primary_absolute: String = ProjectSettings.globalize_path(_temp_promotion_fail_path)
 	if destination_absolute == primary_absolute and source_absolute.ends_with(".restore.tmp"):
@@ -1553,6 +1574,13 @@ func _rename_fail_temp_promotion(source_absolute: String, destination_absolute: 
 func _rename_fail_temp_promotion_and_archive_rollback(source_absolute: String, destination_absolute: String) -> int:
 	var primary_absolute: String = ProjectSettings.globalize_path(_temp_promotion_fail_path)
 	if destination_absolute == primary_absolute and (source_absolute.ends_with(".restore.tmp") or source_absolute.contains(".corrupt.")):
+		return ERR_CANT_CREATE
+	return DirAccess.rename_absolute(source_absolute, destination_absolute)
+
+
+func _rename_fail_primary_promotion(source_absolute: String, destination_absolute: String) -> int:
+	var primary_absolute: String = ProjectSettings.globalize_path(_promotion_fail_path)
+	if destination_absolute == primary_absolute and source_absolute.ends_with(".tmp"):
 		return ERR_CANT_CREATE
 	return DirAccess.rename_absolute(source_absolute, destination_absolute)
 
