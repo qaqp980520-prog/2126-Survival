@@ -15,7 +15,7 @@ The production SurfaceWorld save test now reuses its uniquely claimed first-writ
 - Primary is absent.
 - `.previous` contains the exact bytes of the last committed Primary and passes full envelope plus payload validation.
 - `.tmp` contains a newer, fully valid envelope whose inventory payload differs by one berry.
-- No `.bak` exists, matching the first-write/staged-primary crash point.
+- `.bak` contains a byte-identical copy of the committed Primary, matching the normal second-save sequence where Backup is committed before Primary is staged.
 
 The test then verifies:
 
@@ -28,7 +28,7 @@ The test then verifies:
 
 ## Versioned files
 
-- `tests/production_surface_world_test.gd` — adds the staged-Previous/valid-Temp crash-point regression with 15 explicit assertions.
+- `tests/production_surface_world_test.gd` — adds the staged-Previous/valid-Temp crash-point regression with 19 explicit assertions.
 - `docs/PRODUCTION_SURFACE_WORLD_VALID_PREVIOUS_OVER_UNCOMMITTED_TEMP_M0_3_59.md` — this version record.
 
 No production runtime GDScript, save schema, scene, Autoload, Project Settings, or external dependency changes.
