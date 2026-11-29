@@ -85,3 +85,39 @@ Headless CI does not establish OS-level power-loss durability or filesystem fsyn
 ## Next step
 
 Run the updated Full Gate with the 90-second production SurfaceWorld timeout, audit its complete log, and verify the candidate merge-ref tree equals the candidate HEAD tree. The Dedicated Save Validation is already successful on the unchanged test content. If the rerun succeeds, promote into product PR #461 with an expected-SHA non-force fast-forward, verify the product PR's updated CI, and keep main unchanged pending independent review.
+
+
+## Final validation and promotion addendum — Run 496
+
+The pending language above records the state when the candidate document was first written. The updated exact candidate validation and feature-branch promotion are now complete.
+
+### Exact candidate validation
+
+Candidate HEAD: `aa74e668a17e262d7de179a394a2dfc9c2d0f663`.
+
+- Full Godot 4.3 Compatibility Gate [Run 46260438533](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46260438533): **553/553 job steps succeeded**; all 553 steps were read back as success.
+- Dedicated Production SurfaceWorld Save Validation [Run 46260438475](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46260438475): **10/10 succeeded**; all 38 M0.3.61 assertions passed.
+- Full log: 84,826 lines / 7,767,132 characters / 78,481 PASS markers / 26 existing Godot warnings. No actual Script, Parse, Runtime, ERROR, FAIL, ObjectDB leak, or Orphan StringName diagnostics.
+- Dedicated log: 971 lines / 97,739 characters / 677 PASS markers / 2 existing warnings; no actual Script, Parse, Runtime, ERROR, or FAIL diagnostics.
+- The production SurfaceWorld integration step passed under the updated 90-second timeout.
+- Candidate PR #472 merge-ref commit `d89f4e2ac5d6bcc90e229d76861bcbcf511075fe` tree `f776f01e399b0717885280960b43cdf875030175` exactly matches candidate HEAD tree.
+
+### Promotion into product PR #461
+
+- The pre-promotion product HEAD `bc1abdbd831a5184a87bcaca81ec89890460c090` is preserved on `backup/pr461-before-m061-primary-precedence-2026-11-29-run495`.
+- Product branch advanced to `aa74e668a17e262d7de179a394a2dfc9c2d0f663` using expected old SHA and `force=false`.
+- Product PR #461 remains Open / Ready / Unmerged.
+- Product merge-ref commit `3acb83c7dac851ee3be969a4056f604e7ef13d9b` has parents #459 HEAD `2c97cc740a873945f2a5d8a554d676cc9c074039` and promoted #461 HEAD `aa74e668...`; its tree is `f776f01e...`, identical to the tested candidate.
+- Live compare #459 → #461: 26 ahead / 0 behind.
+- Temporary validation PR #472 is Closed / Merged because its tested head was fast-forwarded into feature branch #461. This is not a merge into main.
+
+### Post-promotion product validation
+
+- Fresh product PR #461 Dedicated Save Validation [Run 46261779724](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46261779724): **10/10 succeeded**. Complete log: 971 lines / 97,739 characters / 677 PASS markers / 2 existing warnings; no actual engine error diagnostics.
+- Product PR #461 Full Gate [Run 46261779732](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46261779732) was still in progress at the time of this addendum. Do not treat post-promotion Full Gate as complete until its final run result and full log are audited.
+
+### Limits and next step
+
+No production runtime GDScript, save schema, scene, Autoload, Project Settings, import configuration, or external dependency changed. No asset import or migration is required. Local Godot 4.3 is unavailable in the authoring container; all engine evidence above comes from GitHub Actions. Headless CI does not establish OS-level fsync/power-loss durability, Windows/mobile filesystem behavior, GPU/rendering, or target-device QA.
+
+Next: finish and audit the fresh product #461 Full Gate, then continue parent-first independent review. Keep main unchanged pending independent approval and enforceable branch protection.
