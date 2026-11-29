@@ -24,9 +24,9 @@ No package, plugin, scene, autoload, Project Settings, or save-schema migration.
 
 At parent PR #443 HEAD, the primary Controller mutation paths are MineralChunkController load/unload and Controller-mediated world-object capture/restore. `scripts/world.gd` routes world-save operations through Controller; `world/SurfaceWorld.gd` reads a snapshot; `WorldObjectStatefulProp.gd` exposes state without direct Registry mutation.
 
-A broader scan of 45 production GDScript files also found `systems/UndergroundMineDirector.gd` using world-wide `WorldObjectStateRegistry.to_save_dict()/restore_save_dict()` for multi-chunk window rollback. That path is not covered by M0.3.31 and is tracked in [Issue #445](https://github.com/qaqp980520-prog/2126-Survival/issues/445). The Registry's global restore now fails closed while any chunk lease is active, but the Director can still overwrite newer unrelated object records when no lease is active. Do not treat the writer audit as complete until #445 is addressed.
+A broader scan of 45 production GDScript files also found `systems/UndergroundMineDirector.gd` using world-wide `WorldObjectStateRegistry.to_save_dict()/restore_save_dict()` for multi-chunk window rollback. That gap is implemented downstream in [PR #447 / M0.3.32](https://github.com/qaqp980520-prog/2126-Survival/pull/447): the Director computes the planned-load plus stale-unload chunk set before mutation and captures/restores only that set. The Director now fails closed if the Controller recovery barrier cannot be resolved before compensation. PR #447 remains Open / Draft / unmerged, so this is implementation evidence, not a claim that the fix is on main.
 
-The Director also uses a world-wide `MineralVeinRegistry` snapshot; Issue #445 requires a separate decision on whether that mineral snapshot needs chunk-scoped restore.
+PR #447 also scopes the Director's `MineralVeinRegistry` snapshot and restore to the same affected chunk set, with a paired compensation path for the object and mineral Registries. See [Issue #445](https://github.com/qaqp980520-prog/2126-Survival/issues/445) for acceptance evidence; the issue remains open pending parent-first review, integration, and revalidation.
 
 ## Transaction behavior
 
@@ -40,19 +40,20 @@ The Director also uses a world-wide `MineralVeinRegistry` snapshot; Issue #445 r
 
 ## Validation status
 
-Exact-head PR #444 commit a2b50163237d199c2f177d4ddfd5b7af4c275e73 passed the Godot 4.3 Full Compatibility Gate: 553/553 steps, 0 failed, 0 skipped. Focused Runs 103, 104, and 105–107 also succeeded. The earlier d5d481f Full Gate failure was a test-fixture expectation error corrected in test-only commit a2b5016. Local Godot executable is unavailable; no local engine pass is claimed. No GPU, rendered FPS, Xvfb/Mesa, mobile, or target-device validation is implied.
+Historical pre-sync validation: PR #444 commit a2b50163237d199c2f177d4ddfd5b7af4c275e73 passed the Godot 4.3 Full Compatibility Gate: 553/553 steps, 0 failed, 0 skipped. Focused Runs 103, 104, and 105–107 also succeeded; the earlier d5d481f Full Gate failure was a test-fixture expectation error corrected in test-only commit a2b5016. This historical result does not validate the Run 481 parent-synchronized merge candidate.
+
+Run 481 integration candidate: merge commit `7b67dbdab02b0b575bc50a03d6c7b2627a8afebb` includes the current PR #443 parent history plus PR #444's scoped Registry implementation. Exact candidate Full Gate is pending; do not infer success from the historical run above. Local Godot executable is unavailable; no local engine pass is claimed. No GPU, rendered FPS, Xvfb/Mesa, mobile, or target-device validation is implied.
 
 ## Limitations
 
 - This is a recoverable Controller lifecycle barrier, not a lock-free transaction across every world subsystem.
 - Direct Registry callers must respect per-chunk leases; same-chunk writes are rejected while recovery is pending.
 - Chunk snapshots currently filter the record map; a dedicated chunk index is not introduced.
-- UndergroundMineDirector's world-wide WorldObjectStateRegistry snapshot/restore remains a separate follow-up in Issue #445.
-- MineralVeinRegistry still uses a world-wide snapshot in the Director; its chunk-scope requirements are part of Issue #445.
+- The Director's world-wide object and mineral Registry snapshots were replaced downstream by affected-chunk-set snapshots in PR #447 / M0.3.32. That child remains unmerged; the current #444 parent branch does not itself include the downstream implementation.
 - Full Binder rebuild remains the correctness/recovery path.
 
 ## Next
 
-1. Address Issue #445: scope UndergroundMineDirector's object-state rollback snapshot to planned loads and stale unloads; separately audit the MineralVeinRegistry snapshot.
-2. Keep PR #444 Draft until parent #443 is reviewed/integrated and the child receives independent review.
-3. After #445 is resolved, re-run the full Godot 4.3 Compatibility Gate on the integrated exact head.
+1. Review and integrate downstream PR #447 / M0.3.32 for the affected-chunk object and mineral Registry snapshot/restore implementation; keep Issue #445 open until the complete parent-first chain is integrated and revalidated.
+2. Keep PR #444 Draft until the updated #443 parent is independently reviewed and the #444 merge candidate passes the full Godot 4.3 gate.
+3. Re-run the Full Compatibility Gate on the exact synchronized #444 candidate before advancing #447.
