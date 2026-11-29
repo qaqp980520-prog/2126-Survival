@@ -119,6 +119,13 @@ func _run() -> void:
 	_expect(not bool(budget_registry.call("validate_save_dict", over_budget_save)), "save validation rejects aggregate string payload overflow")
 	_expect(not bool(budget_registry.call("restore_save_dict", over_budget_save)), "restore rejects aggregate string payload overflow")
 	_expect(budget_registry.call("get_saved_ids") == ids_before_overflow_restore, "over-budget restore leaves all existing records unchanged")
+	var budget_chunk_snapshot: Dictionary = budget_registry.call("to_chunk_set_save_dict", ["budget/chunk"])
+	var over_budget_chunk_snapshot: Dictionary = budget_chunk_snapshot.duplicate(true)
+	over_budget_chunk_snapshot["objects"]["budget/chunk/item_62"] = {"chunk_id": "budget/chunk", "state": large_string_state.duplicate(true)}
+	var ids_before_chunk_set_overflow: PackedStringArray = budget_registry.call("get_saved_ids")
+	_expect(not bool(budget_registry.call("validate_chunk_set_save_dict", ["budget/chunk"], over_budget_chunk_snapshot)), "chunk-set validation enforces the global aggregate string budget")
+	_expect(not bool(budget_registry.call("restore_chunk_set_save_dict", ["budget/chunk"], over_budget_chunk_snapshot)), "chunk-set restore cannot bypass the global aggregate string budget")
+	_expect(budget_registry.call("get_saved_ids") == ids_before_chunk_set_overflow, "chunk-set budget rejection preserves all existing records")
 	_expect(bool(budget_registry.call("forget_object_state", "budget/chunk/item_1")), "forgetting a record releases aggregate string budget")
 	_expect(bool(budget_registry.call("set_object_state", "budget/chunk/item_62", "budget/chunk", large_string_state)), "released budget remains accurate after deletion")
 
@@ -134,6 +141,12 @@ func _run() -> void:
 			break
 	_expect(not bool(property_registry.call("set_object_state", "property/chunk/item_1562", "property/chunk", numeric_state)), "aggregate property-count budget rejects the next record")
 	_expect(property_registry.call("get_saved_ids").size() == 1562, "property-budget rejection leaves record count unchanged")
+	var property_chunk_snapshot: Dictionary = property_registry.call("to_chunk_set_save_dict", ["property/chunk"])
+	var over_budget_property_chunk_set: Dictionary = property_chunk_snapshot.duplicate(true)
+	over_budget_property_chunk_set["objects"]["property/chunk/item_1562"] = {"chunk_id": "property/chunk", "state": numeric_state.duplicate(true)}
+	_expect(not bool(property_registry.call("validate_chunk_set_save_dict", ["property/chunk"], over_budget_property_chunk_set)), "chunk-set validation enforces the global aggregate property budget")
+	_expect(not bool(property_registry.call("restore_chunk_set_save_dict", ["property/chunk"], over_budget_property_chunk_set)), "chunk-set restore cannot bypass the global aggregate property budget")
+	_expect(property_registry.call("get_saved_ids").size() == 1562, "chunk-set property-budget rejection leaves record count unchanged")
 
 	budget_registry.queue_free()
 	property_registry.queue_free()
