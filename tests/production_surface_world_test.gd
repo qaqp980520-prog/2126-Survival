@@ -846,7 +846,8 @@ func _test_durable_save_load(now_unix: int) -> void:
 	var invalid_previous_temp_path: String = _test_user_path("invalid_previous_temp_recovery")
 	var invalid_previous_double_failure_path: String = _test_user_path("invalid_previous_temp_double_failure")
 	var invalid_previous_world_barrier_path: String = _test_user_path("invalid_previous_world_recovery_barrier")
-	if not _claim_test_save_paths([path, blocked_path, promotion_path, interrupted_path, first_write_temp_path, invalid_previous_temp_path, invalid_previous_double_failure_path, invalid_previous_world_barrier_path]):
+	var valid_backup_previous_path: String = _test_user_path("valid_backup_previous_precedence")
+	if not _claim_test_save_paths([path, blocked_path, promotion_path, interrupted_path, first_write_temp_path, invalid_previous_temp_path, invalid_previous_double_failure_path, invalid_previous_world_barrier_path, valid_backup_previous_path]):
 		_expect(false, "all production save fixtures claim unique, unused per-process paths before writing")
 		return
 
@@ -1250,6 +1251,47 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(FileAccess.get_file_as_string(first_write_temp_path + ".bak") == staged_previous_original_text, "public load leaves the committed Backup byte-for-byte unchanged")
 
 
+	# A valid committed Backup must win over a newer valid but uncommitted Temp
+	# when the staged Previous is corrupt. This is the backup branch of the
+	# documented recovery precedence, distinct from M0.3.59's valid-Previous case.
+	var backup_precedence_invalid_previous_text: String = "{invalid previous before valid-backup recovery"
+	var backup_precedence_temp_payload: Dictionary = first_write_payload.duplicate(true)
+	var backup_precedence_inventory_envelope: Dictionary = backup_precedence_temp_payload.get("inventory", {}).duplicate(true)
+	var backup_precedence_inventory: Dictionary = backup_precedence_inventory_envelope.get("inventory", {}).duplicate(true)
+	backup_precedence_inventory["berries"] = int(backup_precedence_inventory.get("berries", 0)) + 2
+	backup_precedence_inventory_envelope["inventory"] = backup_precedence_inventory
+	backup_precedence_temp_payload["inventory"] = backup_precedence_inventory_envelope
+	var backup_precedence_temp_text: String = SaveStoreScript.encode_envelope(
+		SaveStoreScript.build_envelope(backup_precedence_temp_payload, first_write_saved_at + 2)
+	)
+	_expect(_write_test_text(valid_backup_previous_path + ".previous", backup_precedence_invalid_previous_text), "backup-precedence fixture writes a corrupt staged Previous")
+	_expect(_write_test_text(valid_backup_previous_path + ".bak", first_write_text), "backup-precedence fixture writes the exact last committed Backup")
+	_expect(_write_test_text(valid_backup_previous_path + ".tmp", backup_precedence_temp_text), "backup-precedence fixture writes a newer valid uncommitted Temp")
+	_expect(not FileAccess.file_exists(valid_backup_previous_path), "backup-precedence fixture simulates the crash after Primary was staged")
+	_expect(bool(SaveStoreScript.read_valid_file(valid_backup_previous_path + ".bak", Callable(world, "_validate_world_save_payload")).get("ok", false)), "committed Backup passes full envelope and payload validation")
+	_expect(bool(SaveStoreScript.read_valid_file(valid_backup_previous_path + ".tmp", Callable(world, "_validate_world_save_payload")).get("ok", false)), "newer uncommitted Temp also passes full validation")
+	var backup_precedence_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(
+		valid_backup_previous_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(backup_precedence_recovery.get("ok", false)), "recovery succeeds when a valid committed Backup coexists with corrupt Previous and valid Temp")
+	_expect(str(backup_precedence_recovery.get("phase", "")) == "backup_recovered", "valid committed Backup takes precedence over the uncommitted Temp")
+	var backup_precedence_previous_archive: String = str(backup_precedence_recovery.get("archive_path", ""))
+	_expect(not backup_precedence_previous_archive.is_empty(), "corrupt staged Previous is archived before Backup promotion")
+	_expect(FileAccess.get_file_as_string(backup_precedence_previous_archive) == backup_precedence_invalid_previous_text, "Previous archive preserves the exact corrupt source bytes")
+	_expect(FileAccess.get_file_as_string(valid_backup_previous_path) == first_write_text, "Backup recovery installs the exact committed snapshot as Primary")
+	_expect(FileAccess.get_file_as_string(valid_backup_previous_path + ".bak") == first_write_text, "Backup recovery preserves the committed Backup byte-for-byte")
+	_expect(FileAccess.get_file_as_string(valid_backup_previous_path + ".tmp") == backup_precedence_temp_text, "Backup recovery preserves the newer uncommitted Temp byte-for-byte")
+	_expect(not FileAccess.file_exists(valid_backup_previous_path + ".previous"), "successful Backup recovery consumes the staged Previous only after archiving it")
+	_expect(not FileAccess.file_exists(valid_backup_previous_path + ".restore.tmp"), "successful Backup recovery cleans its owned restore staging file")
+	var backup_precedence_load_ok: bool = bool(world.call("load_game", valid_backup_previous_path))
+	_expect(backup_precedence_load_ok, "public load_game reads the committed Backup restored as Primary")
+	_expect(_inventory_count("berries") == int(first_write_payload.get("inventory", {}).get("inventory", {}).get("berries", 0)), "public load restores committed inventory rather than the newer uncommitted Temp mutation")
+	_expect(_inventory_count("berries") != int(backup_precedence_temp_payload.get("inventory", {}).get("inventory", {}).get("berries", 0)), "public load does not apply the uncommitted Temp inventory mutation")
+	_expect(str(world.call("get_last_save_report").get("phase", "")) == "loaded_from_primary", "Backup precedence recovery continues through the normal Primary load path")
+	_expect(FileAccess.get_file_as_string(valid_backup_previous_path + ".tmp") == backup_precedence_temp_text, "public load leaves the uncommitted Temp untouched")
+	_expect(FileAccess.get_file_as_string(valid_backup_previous_path + ".bak") == first_write_text, "public load leaves the committed Backup untouched")
+
 	var invalid_previous_primary_bytes: String = "{invalid primary before previous-temp recovery"
 	var invalid_previous_bytes: String = "{invalid staged previous before temp recovery"
 	var invalid_previous_backup_bytes: String = "{invalid backup before previous-temp recovery"
@@ -1491,6 +1533,7 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_cleanup_save_test_files(invalid_previous_temp_path)
 	_cleanup_save_test_files(invalid_previous_double_failure_path)
 	_cleanup_save_test_files(invalid_previous_world_barrier_path)
+	_cleanup_save_test_files(valid_backup_previous_path)
 	_cleanup_save_test_files(invalid_temp_path)
 	_cleanup_save_test_files(corrupt_temp_path)
 	_cleanup_save_test_files(invalid_path)
