@@ -89,6 +89,10 @@ func _run() -> void:
 	var foreign_chunk_set: Dictionary = chunk_set_snapshot.duplicate(true)
 	foreign_chunk_set["objects"][chunk_set_unrelated + "/foreign"] = {"chunk_id": chunk_set_unrelated, "state": {"opened": false}}
 	_expect(not bool(chunk_registry.call("validate_chunk_set_save_dict", [chunk_set_a, chunk_set_b], foreign_chunk_set)), "multi-chunk validation rejects foreign records")
+	var stable_id_collision_chunk_set: Dictionary = chunk_set_snapshot.duplicate(true)
+	stable_id_collision_chunk_set["objects"][chunk_set_unrelated + "/crate"] = {"chunk_id": chunk_set_a, "state": {"opened": false}}
+	_expect(not bool(chunk_registry.call("validate_chunk_set_save_dict", [chunk_set_a, chunk_set_b], stable_id_collision_chunk_set)), "multi-chunk validation rejects a stable-ID collision with an unrelated chunk record")
+	_expect(not bool(chunk_registry.call("restore_chunk_set_save_dict", [chunk_set_a, chunk_set_b], stable_id_collision_chunk_set)), "multi-chunk restore cannot reassign an unrelated stable ID")
 	var chunk_set_lock_token := "chunk-set-recovery-token"
 	_expect(bool(chunk_registry.call("lock_chunk_writes", chunk_set_a, chunk_set_lock_token)), "multi-chunk restore test locks one selected chunk")
 	_expect(not bool(chunk_registry.call("restore_chunk_set_save_dict", [chunk_set_a, chunk_set_b], chunk_set_snapshot)), "multi-chunk restore cannot bypass a selected chunk write lease")
