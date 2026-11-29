@@ -43,7 +43,7 @@ The test adds 38 explicit assertions across the two fixtures.
 ## Versioned files
 
 - `tests/production_surface_world_test.gd` — adds two uniquely claimed production save fixtures, full envelope/payload validation, byte-preservation checks, archive verification, and public load verification.
-- `.github/workflows/godot-validation.yml` — raises only the production SurfaceWorld integration step timeout from 40 seconds to 90 seconds, with a 5-second forced-kill grace period.
+- `.github/workflows/godot-validation.yml` — raises the production SurfaceWorld integration step timeout from 40 seconds to 90 seconds (5-second forced-kill grace period) and the Full Gate job timeout from 15 minutes to 30 minutes after the post-promotion job exhausted its 15-minute budget.
 - `docs/PRODUCTION_SURFACE_WORLD_VALID_PRIMARY_PRECEDENCE_M0_3_61.md` — this version record.
 
 Test commits: `4bdbbde59cab365d0950f4ae68825105a7b54375` (two new precedence fixtures) and `4c001f446e4877a76d63641a3e6f8ad6f72dc82d` (retains the preceding M0.3.60 Backup-preservation assertion).
@@ -121,3 +121,20 @@ Candidate HEAD: `aa74e668a17e262d7de179a394a2dfc9c2d0f663`.
 No production runtime GDScript, save schema, scene, Autoload, Project Settings, import configuration, or external dependency changed. No asset import or migration is required. Local Godot 4.3 is unavailable in the authoring container; all engine evidence above comes from GitHub Actions. Headless CI does not establish OS-level fsync/power-loss durability, Windows/mobile filesystem behavior, GPU/rendering, or target-device QA.
 
 Next: finish and audit the fresh product #461 Full Gate, then continue parent-first independent review. Keep main unchanged pending independent approval and enforceable branch protection.
+
+
+### Post-promotion Full Gate job-timeout finding and correction — Run 496
+
+The fresh product #461 Full Gate [Run 46261779732](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46261779732) on exact HEAD `aa74e668a17e262d7de179a394a2dfc9c2d0f663` ended with conclusion `cancelled` after the workflow job's configured 15-minute budget was exhausted. This was not a test assertion failure:
+
+- 514 job steps succeeded.
+- 38 conditional steps were skipped.
+- One active step was cancelled: step #510, `Import and parse KROLL Orbital Surveyor`.
+- Failed steps: 0.
+- Full log: 83,294 lines / 7,643,421 characters / 77,357 PASS markers / 24 warnings.
+- No actual Script, Parse, Runtime, ERROR, FAIL, ObjectDB leak, or Orphan StringName diagnostics.
+- The updated 90-second production SurfaceWorld integration step #205 and underground mining integration step #211 both completed successfully before the job-level cancellation.
+
+The workflow's `timeout-minutes: 15` was therefore too tight for the complete 552-step matrix under the current runner load. This candidate raises the Full Gate job timeout to **30 minutes** while retaining the 90-second production SurfaceWorld step timeout. This is a CI reliability change only; no game runtime code, save schema, test logic, scenes, settings, or imports change.
+
+The prior PR #473 Full Gate [Run 46262155970](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46262155970) was running with the old 15-minute job budget and is superseded by the new exact-head run after this workflow update. The new candidate must complete and its full log must be audited before promotion into #461.
