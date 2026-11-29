@@ -56,7 +56,7 @@ Test-only change. No production runtime GDScript, save schema, scene, Autoload, 
 
 The pending Controller barrier is injected through a deterministic proxy. This verifies the Director's orchestration order and fail-closed behavior; it does not replace the separate tests of the real Controller's internal recovery mechanisms.
 
-The same candidate also extends `tests/world_object_state_registry_test.gd` to prove that chunk-set validation and restore still enforce the Registry-wide aggregate string-character and property-count budgets. The tests reject over-budget chunk-set payloads without changing existing records. Existing stable-ID reassignment, foreign-chunk rejection, duplicate chunk-set ID, and write-lease tests remain in the same suite.
+The same candidate also extends `tests/world_object_state_registry_test.gd` to prove that chunk-set validation and restore still enforce the Registry-wide aggregate string-character and property-count budgets. The tests reject over-budget chunk-set payloads without changing existing records. The same suite now also explicitly rejects stable-ID collisions during chunk-set restore, in addition to stable-ID reassignment, foreign-chunk records, duplicate chunk-set IDs, and write-lease violations.
 
 ## Next step
 
