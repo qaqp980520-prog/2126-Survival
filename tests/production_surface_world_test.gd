@@ -1208,6 +1208,44 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(str(world.call("get_last_save_report").get("phase", "")) == "loaded_from_primary", "first-write recovery continues through the normal primary load path")
 	_expect(_inventory_count("berries") == int(first_write_payload.get("inventory", {}).get("inventory", {}).get("berries", 0)), "first-write recovery restores the saved inventory after restart")
 
+	# A valid staged Previous is the last committed save. A newer, fully valid
+	# Temp is still uncommitted until promotion; recovery must restore Previous.
+	var staged_previous_original_text: String = FileAccess.get_file_as_string(first_write_temp_path)
+	_expect(staged_previous_original_text == first_write_text, "staged-previous fixture begins with the exact committed primary bytes")
+	var stage_previous_error: Error = DirAccess.rename_absolute(
+		ProjectSettings.globalize_path(first_write_temp_path),
+		ProjectSettings.globalize_path(first_write_temp_path + ".previous")
+	)
+	_expect(stage_previous_error == OK, "simulate interruption after staging the committed primary as Previous")
+	var uncommitted_temp_payload: Dictionary = first_write_payload.duplicate(true)
+	var uncommitted_inventory_envelope: Dictionary = uncommitted_temp_payload.get("inventory", {}).duplicate(true)
+	var uncommitted_inventory: Dictionary = uncommitted_inventory_envelope.get("inventory", {}).duplicate(true)
+	uncommitted_inventory["berries"] = int(uncommitted_inventory.get("berries", 0)) + 1
+	uncommitted_inventory_envelope["inventory"] = uncommitted_inventory
+	uncommitted_temp_payload["inventory"] = uncommitted_inventory_envelope
+	var uncommitted_staged_temp_text: String = SaveStoreScript.encode_envelope(
+		SaveStoreScript.build_envelope(uncommitted_temp_payload, first_write_saved_at + 1)
+	)
+	_expect(_write_test_text(first_write_temp_path + ".tmp", uncommitted_staged_temp_text), "simulate a newer valid but uncommitted Temp beside a valid staged Previous")
+	_expect(bool(SaveStoreScript.read_valid_file(first_write_temp_path + ".previous", Callable(world, "_validate_world_save_payload")).get("ok", false)), "staged Previous remains a fully valid committed save")
+	_expect(bool(SaveStoreScript.read_valid_file(first_write_temp_path + ".tmp", Callable(world, "_validate_world_save_payload")).get("ok", false)), "newer Temp is also fully valid before recovery")
+	_expect(not FileAccess.file_exists(first_write_temp_path) and not FileAccess.file_exists(first_write_temp_path + ".bak"), "staged-previous fixture has no Primary or Backup candidate")
+	var staged_previous_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_temp_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(staged_previous_recovery.get("ok", false)), "recovery succeeds when a valid committed Previous coexists with a valid Temp")
+	_expect(str(staged_previous_recovery.get("phase", "")) == "previous_primary_restored", "valid Previous wins the interrupted pre-promotion transaction")
+	_expect(FileAccess.get_file_as_string(first_write_temp_path) == staged_previous_original_text, "recovery restores the exact committed Previous bytes instead of the newer uncommitted Temp")
+	_expect(FileAccess.get_file_as_string(first_write_temp_path + ".tmp") == uncommitted_staged_temp_text, "recovery preserves the newer uncommitted Temp for diagnosis")
+	_expect(not FileAccess.file_exists(first_write_temp_path + ".previous"), "successful Previous restoration consumes only the staged Previous sidecar")
+	var staged_previous_load_ok: bool = bool(world.call("load_game", first_write_temp_path))
+	_expect(staged_previous_load_ok, "public load_game reads the restored committed Previous as Primary")
+	_expect(_inventory_count("berries") == int(first_write_payload.get("inventory", {}).get("inventory", {}).get("berries", 0)), "public load restores committed inventory rather than the uncommitted Temp mutation")
+	_expect(FileAccess.get_file_as_string(first_write_temp_path) == staged_previous_original_text, "public load leaves the committed Primary byte-for-byte unchanged")
+	_expect(FileAccess.get_file_as_string(first_write_temp_path + ".tmp") == uncommitted_staged_temp_text, "public load does not consume the uncommitted Temp")
+
+
 	var invalid_previous_primary_bytes: String = "{invalid primary before previous-temp recovery"
 	var invalid_previous_bytes: String = "{invalid staged previous before temp recovery"
 	var invalid_previous_backup_bytes: String = "{invalid backup before previous-temp recovery"
