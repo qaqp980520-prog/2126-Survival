@@ -54,11 +54,14 @@ No asset import or project-setting change is required. The regression is part of
 
 One production fix in `MineralVeinRegistry.gd` plus regression tests and documentation. No save schema, scene, Autoload, Project Settings, or external dependency is modified.
 
-## Validation status
+## Validation status — Run 489
 
-- Static review: pending final branch diff review.
-- Godot 4.3 focused and full CI: pending.
-- Do not treat the existing #447 553/553 result as validation of this new test.
+- Static review: complete for the M0.3.58 candidate and its parent/child merge. The three-way merge of the Director test file had no overlapping edit ranges; the merged file retains both Controller recovery and Registry-pair compensation scenarios.
+- M0.3.58 candidate PR #463 Full Compatibility Gate: **553/553**, 0 failed, 0 skipped — [Run 46241749053](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46241749053).
+- Parent PR #447 merge-candidate Full Compatibility Gate against #444: **553/553**, 0 failed, 0 skipped — [Run 46242631664](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46242631664).
+- Combined PR #448 parent-sync candidate Full Compatibility Gate: **553/553**, 0 failed, 0 skipped — [temporary validation PR #464 / Run 46242853117](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46242853117). Critical steps 121 (MineralVeinRegistry), 155 (WorldObjectStateRegistry), 212 (UndergroundMineDirector), 431 (historical terrain soak), 441 (extended terrain soak), and 550 (clean workspace) all passed.
+- PR #448's branch was promoted to the exact same tested merge commit after the #447 and #464 gates passed. This documentation/source-comment correction is a new commit on #448; its own post-correction Full Gate is pending and must pass before further promotion.
+- The runs above used GitHub Actions' Godot 4.3 container. Local Godot 4.3 is not installed; no local engine run is claimed.
 
 ## Limitations
 
@@ -68,4 +71,4 @@ The same candidate also extends `tests/world_object_state_registry_test.gd` to p
 
 ## Next step
 
-Run the focused UndergroundMineDirector/Controller integration test and the complete Godot 4.3 Full Compatibility Gate on the final candidate. Promote to PR #447 only after both pass, then re-synchronize and revalidate the downstream PR chain.
+Complete the post-correction Godot 4.3 Full Compatibility Gate on PR #448's updated head. If it passes, continue parent-first synchronization to PR #449, then revalidate #452 and the #459/#460/#461 save-recovery chain. Keep main unchanged until independent review and branch protection are in place.
