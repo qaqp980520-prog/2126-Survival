@@ -9,9 +9,9 @@ Close the remaining Issue #445 data-integrity and test gaps: make MineralVeinReg
 ## Regression coverage
 
 0. **Side-effect-free mineral snapshot capture**
-   - Build the selected chunk snapshot from local copies of valid saved records and validated live-node records.
-   - If a live record is invalid, return an empty snapshot without mutating `_saved_records`.
-   - A later valid capture succeeds after the invalid live field is corrected.
+   - Build the selected chunk snapshot from local copies of saved records and live-node records; keep validation in the separate `validate_chunk_set_snapshot()` preflight.
+   - If a live record is invalid, the caller's preflight rejects the local snapshot while `_saved_records` remains unchanged.
+   - A later valid capture and preflight succeed after the invalid live field is corrected.
 
 The existing `FailOnceUnloadController` test proxy now supports deterministic Controller-recovery injection at the exact point where the chunk factory rejects a later planned load.
 
@@ -62,7 +62,7 @@ One production fix in `MineralVeinRegistry.gd` plus regression tests and documen
 
 ## Limitations
 
-The pending Controller barrier is injected through a deterministic proxy. This verifies the Director's orchestration order and fail-closed behavior; it does not replace the separate tests of the real Controller's internal recovery mechanisms. The mineral snapshot test verifies that an invalid live record cannot poison the last known-good saved record during capture.
+The pending Controller barrier is injected through a deterministic proxy. This verifies the Director's orchestration order and fail-closed behavior; it does not replace the separate tests of the real Controller's internal recovery mechanisms. The mineral snapshot test verifies that an invalid live record cannot poison the last known-good saved record during capture and subsequent preflight.
 
 The same candidate also extends `tests/world_object_state_registry_test.gd` to prove that chunk-set validation and restore still enforce the Registry-wide aggregate string-character and property-count budgets. The tests reject over-budget chunk-set payloads without changing existing records. The same suite now also explicitly rejects stable-ID collisions during chunk-set restore, in addition to stable-ID reassignment, foreign-chunk records, duplicate chunk-set IDs, and write-lease violations.
 
