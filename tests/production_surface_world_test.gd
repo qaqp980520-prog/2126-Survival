@@ -1292,6 +1292,8 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(_inventory_count("berries") != int(backup_precedence_temp_payload.get("inventory", {}).get("inventory", {}).get("berries", 0)), "public load does not apply the uncommitted Temp inventory mutation")
 	_expect(str(world.call("get_last_save_report").get("phase", "")) == "loaded_from_primary", "Backup precedence recovery continues through the normal Primary load path")
 	_expect(FileAccess.get_file_as_string(valid_backup_previous_path + ".tmp") == backup_precedence_temp_text, "public load leaves the uncommitted Temp untouched")
+	_expect(FileAccess.get_file_as_string(valid_backup_previous_path + ".bak") == first_write_text, "public load leaves the committed Backup untouched")
+
 	# A valid committed Primary must remain authoritative over every recovery sidecar.
 	# Exercise both stale-valid Previous cleanup and corrupt Previous archival while a
 	# valid Backup and a newer uncommitted Temp are also present.
