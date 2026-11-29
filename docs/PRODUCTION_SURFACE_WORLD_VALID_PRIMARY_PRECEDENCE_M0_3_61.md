@@ -45,7 +45,7 @@ The test adds 38 explicit assertions across the two fixtures.
 - `tests/production_surface_world_test.gd` — adds two uniquely claimed production save fixtures, full envelope/payload validation, byte-preservation checks, archive verification, and public load verification.
 - `docs/PRODUCTION_SURFACE_WORLD_VALID_PRIMARY_PRECEDENCE_M0_3_61.md` — this version record.
 
-Test commit: `4bdbbde59cab365d0950f4ae68825105a7b54375`.
+Test commits: `4bdbbde59cab365d0950f4ae68825105a7b54375` (two new precedence fixtures) and `4c001f446e4877a76d63641a3e6f8ad6f72dc82d` (retains the preceding M0.3.60 Backup-preservation assertion).
 
 ## Dependencies
 
@@ -70,8 +70,8 @@ godot --headless --path . --script res://tests/production_surface_world_test.gd
 
 - Work branch: `work/pr461-valid-primary-over-recovery-sidecars-2026-11-29-run495`.
 - Base: exact product PR #461 HEAD `bc1abdbd831a5184a87bcaca81ec89890460c090`.
-- Test commit: `4bdbbde59cab365d0950f4ae68825105a7b54375`.
-- Static source checks: 38 new assertions, unique local declarations, tab indentation preserved, both fixtures included in unique-path claiming and cleanup.
+- Test commits: `4bdbbde59cab365d0950f4ae68825105a7b54375` (two new precedence fixtures) and `4c001f446e4877a76d63641a3e6f8ad6f72dc82d` (retains the preceding M0.3.60 Backup-preservation assertion).
+- Static source checks: 38 new assertions, unique local declarations, tab indentation preserved, both fixtures included in unique-path claiming and cleanup; the existing M0.3.60 Backup-preservation assertion remains intact.
 - Exact-head Godot 4.3 Full Compatibility Gate and Dedicated Production SurfaceWorld Save Validation: pending.
 - Local Godot 4.3 is unavailable in the authoring container; no local engine pass is claimed.
 
