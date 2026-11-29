@@ -332,16 +332,13 @@ func to_chunk_set_snapshot(chunk_ids: Array) -> Dictionary:
 	var selected: Dictionary = {}
 	for chunk_id in normalized["ids"]:
 		selected[chunk_id] = true
-	var now: int = int(Time.get_unix_time_from_system())
-	if now <= 0:
-		return {}
 	var registered_ids: PackedStringArray = get_registered_ids()
 	var registered_lookup: Dictionary = {}
 	for stable_id in registered_ids:
 		registered_lookup[stable_id] = true
 	var records: Dictionary = {}
-	# Build a local snapshot first. A rejected capture must never overwrite the
-	# last known-good unloaded records in _saved_records.
+	# Build a local snapshot. Validation is performed by validate_chunk_set_snapshot;
+	# capture itself must never overwrite the last known-good _saved_records.
 	for raw_key in _saved_records.keys():
 		if not (raw_key is String):
 			return {}
@@ -352,8 +349,6 @@ func to_chunk_set_snapshot(chunk_ids: Array) -> Dictionary:
 		if not (raw_saved_record is Dictionary):
 			return {}
 		var saved_record: Dictionary = raw_saved_record
-		if not _validate_record(stable_id, saved_record, "", now):
-			return {}
 		records[stable_id] = saved_record.duplicate(true)
 	for stable_id in registered_ids:
 		if not selected.has(_chunk_id_from_stable_id(stable_id)):
@@ -363,12 +358,8 @@ func to_chunk_set_snapshot(chunk_ids: Array) -> Dictionary:
 		if not (raw_live_record is Dictionary):
 			return {}
 		var live_record: Dictionary = raw_live_record
-		var expected_mineral: String = str(live_vein.get("mineral_id"))
-		if not _validate_record(stable_id, live_record, expected_mineral, now):
-			return {}
 		records[stable_id] = live_record.duplicate(true)
 	return {"schema_version": 1, "chunk_ids": normalized["ids"].duplicate(), "veins": records}
-
 func validate_chunk_set_snapshot(chunk_ids: Array, data: Dictionary, now_unix: int = -1) -> bool:
 	return bool(_prepare_chunk_set_snapshot(chunk_ids, data, now_unix).get("ok", false))
 
