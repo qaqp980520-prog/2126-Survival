@@ -1,5 +1,8 @@
 name: Godot headless validation
 
+permissions:
+  contents: read
+
 on:
   push:
     branches:
@@ -26,13 +29,15 @@ concurrency:
 jobs:
   godot-full-validation:
     name: Godot Full Compatibility Gate
-    timeout-minutes: 15
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     container:
       image: barichello/godot-ci:4.3
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
+        with:
+          persist-credentials: false
       - name: Prepare candidate files when not yet merged
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -1643,7 +1648,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          output="$(timeout 40s godot --headless --path . --script res://tests/production_surface_world_test.gd 2>&1)" || { echo "$output"; exit 1; }
+          output="$(timeout -k 5s 90s godot --headless --path . --script res://tests/production_surface_world_test.gd 2>&1)" || { echo "$output"; exit 1; }
           echo "$output"
           if echo "$output" | grep -E 'SCRIPT ERROR|ERROR:|FAIL:'; then exit 1; fi
           echo "$output" | grep -q "Production surface world integration tests passed."
