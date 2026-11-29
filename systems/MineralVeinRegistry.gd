@@ -321,8 +321,9 @@ func unregister_veins_atomic(chunk_id: String, veins_by_local_id: Dictionary, no
 		_veins.erase(stable_id)
 	return true
 
-## Capture only records owned by the selected chunks. Loaded veins in unrelated
-## chunks are refreshed from their current live state; unloaded records are preserved.
+## Capture only records owned by the selected chunks. This method does not
+## mutate saved records or unrelated live veins; the restore path reconciles
+## unrelated live state separately.
 func to_chunk_set_snapshot(chunk_ids: Array) -> Dictionary:
 	if not _pending_atomic_registration_recovery.is_empty():
 		return {}
