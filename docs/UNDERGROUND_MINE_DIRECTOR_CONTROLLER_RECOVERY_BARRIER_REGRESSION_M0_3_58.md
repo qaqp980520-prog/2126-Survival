@@ -56,6 +56,8 @@ Test-only change. No production runtime GDScript, save schema, scene, Autoload, 
 
 The pending Controller barrier is injected through a deterministic proxy. This verifies the Director's orchestration order and fail-closed behavior; it does not replace the separate tests of the real Controller's internal recovery mechanisms.
 
+The same candidate also extends `tests/world_object_state_registry_test.gd` to prove that chunk-set validation and restore still enforce the Registry-wide aggregate string-character and property-count budgets. The tests reject over-budget chunk-set payloads without changing existing records. Existing stable-ID reassignment, foreign-chunk rejection, duplicate chunk-set ID, and write-lease tests remain in the same suite.
+
 ## Next step
 
 Run the focused UndergroundMineDirector/Controller integration test and the complete Godot 4.3 Full Compatibility Gate on the final candidate. Promote to PR #447 only after both pass, then re-synchronize and revalidate the downstream PR chain.
