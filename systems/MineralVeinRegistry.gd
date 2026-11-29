@@ -332,14 +332,41 @@ func to_chunk_set_snapshot(chunk_ids: Array) -> Dictionary:
 	var selected: Dictionary = {}
 	for chunk_id in normalized["ids"]:
 		selected[chunk_id] = true
-	for stable_id in get_registered_ids():
-		if selected.has(_chunk_id_from_stable_id(stable_id)):
-			_saved_records[stable_id] = _veins[stable_id].call("to_save_dict")
+	var now: int = int(Time.get_unix_time_from_system())
+	if now <= 0:
+		return {}
+	var registered_ids: PackedStringArray = get_registered_ids()
+	var registered_lookup: Dictionary = {}
+	for stable_id in registered_ids:
+		registered_lookup[stable_id] = true
 	var records: Dictionary = {}
+	# Build a local snapshot first. A rejected capture must never overwrite the
+	# last known-good unloaded records in _saved_records.
 	for raw_key in _saved_records.keys():
-		var stable_id: String = str(raw_key)
-		if selected.has(_chunk_id_from_stable_id(stable_id)):
-			records[stable_id] = _saved_records[raw_key].duplicate(true)
+		if not (raw_key is String):
+			return {}
+		var stable_id: String = raw_key
+		if not selected.has(_chunk_id_from_stable_id(stable_id)) or registered_lookup.has(stable_id):
+			continue
+		var raw_saved_record: Variant = _saved_records[raw_key]
+		if not (raw_saved_record is Dictionary):
+			return {}
+		var saved_record: Dictionary = raw_saved_record
+		if not _validate_record(stable_id, saved_record, "", now):
+			return {}
+		records[stable_id] = saved_record.duplicate(true)
+	for stable_id in registered_ids:
+		if not selected.has(_chunk_id_from_stable_id(stable_id)):
+			continue
+		var live_vein: Node = _veins[stable_id] as Node
+		var raw_live_record: Variant = live_vein.call("to_save_dict")
+		if not (raw_live_record is Dictionary):
+			return {}
+		var live_record: Dictionary = raw_live_record
+		var expected_mineral: String = str(live_vein.get("mineral_id"))
+		if not _validate_record(stable_id, live_record, expected_mineral, now):
+			return {}
+		records[stable_id] = live_record.duplicate(true)
 	return {"schema_version": 1, "chunk_ids": normalized["ids"].duplicate(), "veins": records}
 
 func validate_chunk_set_snapshot(chunk_ids: Array, data: Dictionary, now_unix: int = -1) -> bool:
