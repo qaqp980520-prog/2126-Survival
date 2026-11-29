@@ -1212,11 +1212,6 @@ func _test_durable_save_load(now_unix: int) -> void:
 	# Temp is still uncommitted until promotion; recovery must restore Previous.
 	var staged_previous_original_text: String = FileAccess.get_file_as_string(first_write_temp_path)
 	_expect(staged_previous_original_text == first_write_text, "staged-previous fixture begins with the exact committed primary bytes")
-	var stage_previous_error: Error = DirAccess.rename_absolute(
-		ProjectSettings.globalize_path(first_write_temp_path),
-		ProjectSettings.globalize_path(first_write_temp_path + ".previous")
-	)
-	_expect(stage_previous_error == OK, "simulate interruption after staging the committed primary as Previous")
 	var uncommitted_temp_payload: Dictionary = first_write_payload.duplicate(true)
 	var uncommitted_inventory_envelope: Dictionary = uncommitted_temp_payload.get("inventory", {}).duplicate(true)
 	var uncommitted_inventory: Dictionary = uncommitted_inventory_envelope.get("inventory", {}).duplicate(true)
@@ -1226,11 +1221,16 @@ func _test_durable_save_load(now_unix: int) -> void:
 	var uncommitted_staged_temp_text: String = SaveStoreScript.encode_envelope(
 		SaveStoreScript.build_envelope(uncommitted_temp_payload, first_write_saved_at + 1)
 	)
-	_expect(_write_test_text(first_write_temp_path + ".tmp", uncommitted_staged_temp_text), "simulate a newer valid but uncommitted Temp beside a valid staged Previous")
+	_expect(_write_test_text(first_write_temp_path + ".tmp", uncommitted_staged_temp_text), "write a newer valid but uncommitted Temp before staging the Primary")
+	_expect(bool(SaveStoreScript.read_valid_file(first_write_temp_path + ".tmp", Callable(world, "_validate_world_save_payload")).get("ok", false)), "newer Temp is fully valid before recovery")
+	_expect(_write_test_text(first_write_temp_path + ".bak", staged_previous_original_text), "copy the committed Primary to Backup before staging the Primary")
+	_expect(bool(SaveStoreScript.read_valid_file(first_write_temp_path + ".bak", Callable(world, "_validate_world_save_payload")).get("ok", false)), "committed Backup is fully valid before Primary staging")
+	var stage_previous_error: Error = DirAccess.rename_absolute(
+		ProjectSettings.globalize_path(first_write_temp_path),
+		ProjectSettings.globalize_path(first_write_temp_path + ".previous")
+	)
+	_expect(stage_previous_error == OK, "simulate interruption after Temp and Backup are ready and Primary is staged")
 	_expect(bool(SaveStoreScript.read_valid_file(first_write_temp_path + ".previous", Callable(world, "_validate_world_save_payload")).get("ok", false)), "staged Previous remains a fully valid committed save")
-	_expect(bool(SaveStoreScript.read_valid_file(first_write_temp_path + ".tmp", Callable(world, "_validate_world_save_payload")).get("ok", false)), "newer Temp is also fully valid before recovery")
-	_expect(_write_test_text(first_write_temp_path + ".bak", staged_previous_original_text), "simulate the committed Backup copy created before staging the Primary")
-	_expect(bool(SaveStoreScript.read_valid_file(first_write_temp_path + ".bak", Callable(world, "_validate_world_save_payload")).get("ok", false)), "committed Backup remains fully valid beside the staged Previous")
 	_expect(not FileAccess.file_exists(first_write_temp_path) and FileAccess.file_exists(first_write_temp_path + ".bak"), "staged-previous fixture has no Primary but retains the committed Backup")
 	var staged_previous_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(
 		first_write_temp_path,
