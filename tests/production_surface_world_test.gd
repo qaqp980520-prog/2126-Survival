@@ -183,8 +183,11 @@ func _run() -> void:
 
 func _test_world_save_recovery_gate(save_payload: Dictionary, now_unix: int) -> void:
 	var previous_mine_director: Node = world.get("mine_director") as Node
-	var barrier_save_path: String = "user://production_surface_world_registry_pair_barrier_test.json"
-	_cleanup_save_test_files(barrier_save_path)
+	var barrier_save_path: String = _test_user_path("registry_pair_barrier")
+	if not _claim_test_save_path(barrier_save_path):
+		_expect(false, "file-level barrier fixture claims a unique save family")
+		return
+	_expect(true, "file-level barrier fixture claims a unique save family")
 
 	var live_crate: Node = null
 	for candidate in world.chunk_controller.get_loaded_world_state_nodes():
