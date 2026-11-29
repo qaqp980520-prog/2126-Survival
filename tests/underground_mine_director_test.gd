@@ -7,6 +7,9 @@ class FailOnceUnloadController:
 	var object_state_registry: Node
 	var fail_unload_id: String = ""
 	var fail_once: bool = false
+	var injected_controller_recovery_pending: bool = false
+	var injected_controller_recovery_succeeds: bool = true
+	var injected_controller_recovery_attempts: int = 0
 
 	func get_loaded_chunk_ids() -> PackedStringArray:
 		return delegate.call("get_loaded_chunk_ids")
@@ -27,9 +30,15 @@ class FailOnceUnloadController:
 		return bool(delegate.call("unload_chunk", chunk_id, now_unix))
 
 	func has_pending_chunk_load_recovery() -> bool:
-		return bool(delegate.call("has_pending_chunk_load_recovery"))
+		return injected_controller_recovery_pending or bool(delegate.call("has_pending_chunk_load_recovery"))
 
 	func recover_failed_chunk_load() -> bool:
+		if injected_controller_recovery_pending:
+			injected_controller_recovery_attempts += 1
+			if not injected_controller_recovery_succeeds:
+				return false
+			injected_controller_recovery_pending = false
+			return true
 		return bool(delegate.call("recover_failed_chunk_load"))
 
 const Registry = preload("res://systems/MineralVeinRegistry.gd")
@@ -49,6 +58,7 @@ var director: Node
 var object_registry: Node
 var mutate_unrelated_on_factory_failure: bool = false
 var mutate_unrelated_on_factory_success: bool = false
+var inject_controller_recovery_on_factory_failure: bool = false
 var unrelated_loaded_vein: Node
 var unrelated_unloaded_vein_id: String = "unrelated/unloaded/vein/ore"
 var unrelated_object_id: String = "unrelated/chunk/crate"
@@ -214,6 +224,47 @@ func _run() -> void:
 	var stale_unload_report: Dictionary = director.call("get_last_sync_report")
 	_expect(bool(stale_unload_report.get("rollback_complete", false)), "partial stale-unload failure reports a complete rollback")
 	mutate_unrelated_on_factory_success = false
+
+	# A pending Controller recovery must be resolved before Registry compensation.
+	fail_coordinate = Vector2i(3, -1)
+	fail_layer = 0
+	controller_proxy.injected_controller_recovery_succeeds = true
+	inject_controller_recovery_on_factory_failure = true
+	_expect(not bool(director.call("sync_to_world_position", Vector3(21.5, -8.25, 7.5), 1009)), "factory failure with a recoverable Controller barrier rejects the window shift")
+	_expect(controller_proxy.injected_controller_recovery_attempts == 1, "Director invokes Controller recovery before beginning Registry compensation")
+	_expect(not controller_proxy.injected_controller_recovery_pending, "successful Controller recovery clears the injected barrier")
+	var recovered_controller_report: Dictionary = director.call("get_last_sync_report")
+	_expect(bool(recovered_controller_report.get("rollback_complete", false)), "Registry compensation completes only after Controller recovery succeeds")
+	_expect(not bool(controller.call("is_chunk_loaded", "underground/mine_2_-1")), "successful Controller recovery allows partial new chunks to be rolled back")
+
+	# If Controller recovery cannot complete, Director must fail closed and preserve
+	# newer unrelated Registry writes rather than attempting stale compensation.
+	_commit_unrelated_registry_writes(1010, 6, 8, false)
+	controller_proxy.injected_controller_recovery_succeeds = false
+	inject_controller_recovery_on_factory_failure = true
+	mutate_unrelated_on_factory_failure = true
+	_expect(not bool(director.call("sync_to_world_position", Vector3(21.5, -8.25, 7.5), 1010)), "unrecoverable Controller barrier rejects the window shift")
+	_expect(controller_proxy.injected_controller_recovery_attempts == 2, "Director attempts the injected Controller recovery exactly once for the failed transaction")
+	_expect(controller_proxy.injected_controller_recovery_pending, "failed Controller recovery remains pending")
+	var blocked_controller_report: Dictionary = director.call("get_last_sync_report")
+	_expect(not bool(blocked_controller_report.get("rollback_complete", true)), "unresolved Controller recovery reports an incomplete rollback")
+	_expect(bool(controller.call("is_chunk_loaded", "underground/mine_2_-1")), "fail-closed rollback leaves the partial chunk registered for recovery")
+	_expect(int(unrelated_loaded_vein.get("remaining_units")) == 17, "fail-closed rollback preserves the newer unrelated loaded mineral write")
+	var blocked_mineral_save: Dictionary = registry.call("to_save_dict")
+	_expect(int(blocked_mineral_save.get("veins", {}).get(unrelated_unloaded_vein_id, {}).get("remaining_units", -1)) == 19, "fail-closed rollback preserves the newer unrelated unloaded mineral record")
+	_expect(bool(object_registry.call("get_object_state", unrelated_object_id).get("state", {}).get("opened", false)), "fail-closed rollback preserves the newer unrelated object-state write")
+
+	# A later sync retries the Controller barrier first, then reconciles the
+	# partially loaded chunk without replaying the failed transaction snapshot.
+	controller_proxy.injected_controller_recovery_succeeds = true
+	inject_controller_recovery_on_factory_failure = false
+	mutate_unrelated_on_factory_failure = false
+	fail_coordinate = Vector2i(999, 999)
+	_expect(bool(director.call("sync_to_world_position", Vector3(1.5, -8.25, 7.5), 1011)), "a later Director sync recovers the Controller barrier before reconciling the partial window")
+	_expect(controller_proxy.injected_controller_recovery_attempts == 3, "later sync retries Controller recovery exactly once")
+	_expect(not controller_proxy.injected_controller_recovery_pending, "later sync clears the Controller recovery barrier")
+	_expect(director.call("get_managed_chunk_ids").size() == 9, "recovered Director returns to the bounded nine-chunk window")
+	_expect(not bool(controller.call("is_chunk_loaded", "underground/mine_2_-1")), "recovered Director unloads the partial chunk from the failed transaction")
 	controller_proxy.fail_unload_id = ""
 	_expect(bool(director.call("sync_to_world_position", Vector3(1.5, -28.25, 7.5), 1005)), "director switches transactionally to the second vertical mine layer")
 	_expect(director.call("get_managed_chunk_ids").size() == 9, "deeper mine window remains bounded to nine chunks")
@@ -227,6 +278,9 @@ func _run() -> void:
 	_finish(0 if failures.is_empty() else 1)
 
 func _make_chunk(coord: Vector2i, layer_index: int, now_unix: int) -> Node3D:
+	if coord == fail_coordinate and layer_index == fail_layer and inject_controller_recovery_on_factory_failure:
+		inject_controller_recovery_on_factory_failure = false
+		controller_proxy.injected_controller_recovery_pending = true
 	if mutate_unrelated_on_factory_success and coord == Vector2i(2, -1) and layer_index == 0:
 		mutate_unrelated_on_factory_success = false
 		_commit_unrelated_registry_writes(now_unix, 18, 20, false)
