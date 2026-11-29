@@ -10,6 +10,7 @@ class FailOnceUnloadController:
 	var injected_controller_recovery_pending: bool = false
 	var injected_controller_recovery_succeeds: bool = true
 	var injected_controller_recovery_attempts: int = 0
+	var injected_recovery_saw_partial_chunk: bool = false
 
 	func get_loaded_chunk_ids() -> PackedStringArray:
 		return delegate.call("get_loaded_chunk_ids")
@@ -35,6 +36,7 @@ class FailOnceUnloadController:
 	func recover_failed_chunk_load() -> bool:
 		if injected_controller_recovery_pending:
 			injected_controller_recovery_attempts += 1
+			injected_recovery_saw_partial_chunk = bool(delegate.call("is_chunk_loaded", "underground/mine_2_-1"))
 			if not injected_controller_recovery_succeeds:
 				return false
 			injected_controller_recovery_pending = false
@@ -232,6 +234,7 @@ func _run() -> void:
 	inject_controller_recovery_on_factory_failure = true
 	_expect(not bool(director.call("sync_to_world_position", Vector3(21.5, -8.25, 7.5), 1009)), "factory failure with a recoverable Controller barrier rejects the window shift")
 	_expect(controller_proxy.injected_controller_recovery_attempts == 1, "Director invokes Controller recovery before beginning Registry compensation")
+	_expect(controller_proxy.injected_recovery_saw_partial_chunk, "Controller recovery runs while the partial new chunk is still loaded, before compensation unloads it")
 	_expect(not controller_proxy.injected_controller_recovery_pending, "successful Controller recovery clears the injected barrier")
 	var recovered_controller_report: Dictionary = director.call("get_last_sync_report")
 	_expect(bool(recovered_controller_report.get("rollback_complete", false)), "Registry compensation completes only after Controller recovery succeeds")
