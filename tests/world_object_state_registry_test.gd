@@ -69,6 +69,35 @@ func _run() -> void:
 	_expect(bool(chunk_registry.call("unlock_chunk_writes", target_chunk, recovery_token)), "successful recovery releases the chunk write lock")
 	_expect(not bool(chunk_registry.call("is_chunk_write_locked", target_chunk)), "recovered chunk no longer reports a write lock")
 	_expect(bool(chunk_registry.call("set_object_state", target_id, target_chunk, {"opened": true})), "same-chunk writes resume after recovery unlock")
+	var chunk_set_a := "scoped/set-a"
+	var chunk_set_b := "scoped/set-b"
+	var chunk_set_unrelated := "scoped/set-unrelated"
+	_expect(bool(chunk_registry.call("set_object_state", chunk_set_a + "/crate", chunk_set_a, {"opened": false})), "chunk-set snapshot accepts first selected chunk")
+	_expect(bool(chunk_registry.call("set_object_state", chunk_set_b + "/crate", chunk_set_b, {"opened": false})), "chunk-set snapshot accepts second selected chunk")
+	_expect(bool(chunk_registry.call("set_object_state", chunk_set_unrelated + "/crate", chunk_set_unrelated, {"opened": false})), "chunk-set snapshot accepts unrelated chunk")
+	var chunk_set_snapshot: Dictionary = chunk_registry.call("to_chunk_set_save_dict", [chunk_set_b, chunk_set_a])
+	var normalized_chunk_ids: Array = chunk_set_snapshot.get("chunk_ids", [])
+	_expect(normalized_chunk_ids.size() == 2 and str(normalized_chunk_ids[0]) == chunk_set_a and str(normalized_chunk_ids[1]) == chunk_set_b, "chunk-set snapshot normalizes selected IDs deterministically")
+	_expect(chunk_set_snapshot.get("objects", {}).size() == 2, "chunk-set snapshot contains only selected chunk records")
+	_expect(bool(chunk_registry.call("set_object_state", chunk_set_a + "/crate", chunk_set_a, {"opened": true})), "selected chunk changes after snapshot")
+	_expect(bool(chunk_registry.call("set_object_state", chunk_set_b + "/crate", chunk_set_b, {"opened": true})), "second selected chunk changes after snapshot")
+	_expect(bool(chunk_registry.call("set_object_state", chunk_set_unrelated + "/crate", chunk_set_unrelated, {"opened": true})), "unrelated chunk receives a newer write after snapshot")
+	_expect(bool(chunk_registry.call("restore_chunk_set_save_dict", [chunk_set_a, chunk_set_b], chunk_set_snapshot)), "multi-chunk restore commits the selected set")
+	_expect(not bool(chunk_registry.call("get_object_state", chunk_set_a + "/crate")["state"]["opened"]), "first selected chunk returns to its snapshot")
+	_expect(not bool(chunk_registry.call("get_object_state", chunk_set_b + "/crate")["state"]["opened"]), "second selected chunk returns to its snapshot")
+	_expect(bool(chunk_registry.call("get_object_state", chunk_set_unrelated + "/crate")["state"]["opened"]), "unrelated newer write survives multi-chunk restore")
+	var foreign_chunk_set: Dictionary = chunk_set_snapshot.duplicate(true)
+	foreign_chunk_set["objects"][chunk_set_unrelated + "/foreign"] = {"chunk_id": chunk_set_unrelated, "state": {"opened": false}}
+	_expect(not bool(chunk_registry.call("validate_chunk_set_save_dict", [chunk_set_a, chunk_set_b], foreign_chunk_set)), "multi-chunk validation rejects foreign records")
+	var stable_id_collision_chunk_set: Dictionary = chunk_set_snapshot.duplicate(true)
+	stable_id_collision_chunk_set["objects"][chunk_set_unrelated + "/crate"] = {"chunk_id": chunk_set_a, "state": {"opened": false}}
+	_expect(not bool(chunk_registry.call("validate_chunk_set_save_dict", [chunk_set_a, chunk_set_b], stable_id_collision_chunk_set)), "multi-chunk validation rejects a stable-ID collision with an unrelated chunk record")
+	_expect(not bool(chunk_registry.call("restore_chunk_set_save_dict", [chunk_set_a, chunk_set_b], stable_id_collision_chunk_set)), "multi-chunk restore cannot reassign an unrelated stable ID")
+	var chunk_set_lock_token := "chunk-set-recovery-token"
+	_expect(bool(chunk_registry.call("lock_chunk_writes", chunk_set_a, chunk_set_lock_token)), "multi-chunk restore test locks one selected chunk")
+	_expect(not bool(chunk_registry.call("restore_chunk_set_save_dict", [chunk_set_a, chunk_set_b], chunk_set_snapshot)), "multi-chunk restore cannot bypass a selected chunk write lease")
+	_expect(bool(chunk_registry.call("unlock_chunk_writes", chunk_set_a, chunk_set_lock_token)), "multi-chunk restore test releases selected chunk lease")
+	_expect(chunk_registry.call("to_chunk_set_save_dict", [chunk_set_a, chunk_set_a]).is_empty(), "multi-chunk capture rejects duplicate chunk IDs")
 	chunk_registry.queue_free()
 	await process_frame
 
@@ -94,6 +123,13 @@ func _run() -> void:
 	_expect(not bool(budget_registry.call("validate_save_dict", over_budget_save)), "save validation rejects aggregate string payload overflow")
 	_expect(not bool(budget_registry.call("restore_save_dict", over_budget_save)), "restore rejects aggregate string payload overflow")
 	_expect(budget_registry.call("get_saved_ids") == ids_before_overflow_restore, "over-budget restore leaves all existing records unchanged")
+	var budget_chunk_snapshot: Dictionary = budget_registry.call("to_chunk_set_save_dict", ["budget/chunk"])
+	var over_budget_chunk_snapshot: Dictionary = budget_chunk_snapshot.duplicate(true)
+	over_budget_chunk_snapshot["objects"]["budget/chunk/item_62"] = {"chunk_id": "budget/chunk", "state": large_string_state.duplicate(true)}
+	var ids_before_chunk_set_overflow: PackedStringArray = budget_registry.call("get_saved_ids")
+	_expect(not bool(budget_registry.call("validate_chunk_set_save_dict", ["budget/chunk"], over_budget_chunk_snapshot)), "chunk-set validation enforces the global aggregate string budget")
+	_expect(not bool(budget_registry.call("restore_chunk_set_save_dict", ["budget/chunk"], over_budget_chunk_snapshot)), "chunk-set restore cannot bypass the global aggregate string budget")
+	_expect(budget_registry.call("get_saved_ids") == ids_before_chunk_set_overflow, "chunk-set budget rejection preserves all existing records")
 	_expect(bool(budget_registry.call("forget_object_state", "budget/chunk/item_1")), "forgetting a record releases aggregate string budget")
 	_expect(bool(budget_registry.call("set_object_state", "budget/chunk/item_62", "budget/chunk", large_string_state)), "released budget remains accurate after deletion")
 
@@ -109,6 +145,12 @@ func _run() -> void:
 			break
 	_expect(not bool(property_registry.call("set_object_state", "property/chunk/item_1562", "property/chunk", numeric_state)), "aggregate property-count budget rejects the next record")
 	_expect(property_registry.call("get_saved_ids").size() == 1562, "property-budget rejection leaves record count unchanged")
+	var property_chunk_snapshot: Dictionary = property_registry.call("to_chunk_set_save_dict", ["property/chunk"])
+	var over_budget_property_chunk_set: Dictionary = property_chunk_snapshot.duplicate(true)
+	over_budget_property_chunk_set["objects"]["property/chunk/item_1562"] = {"chunk_id": "property/chunk", "state": numeric_state.duplicate(true)}
+	_expect(not bool(property_registry.call("validate_chunk_set_save_dict", ["property/chunk"], over_budget_property_chunk_set)), "chunk-set validation enforces the global aggregate property budget")
+	_expect(not bool(property_registry.call("restore_chunk_set_save_dict", ["property/chunk"], over_budget_property_chunk_set)), "chunk-set restore cannot bypass the global aggregate property budget")
+	_expect(property_registry.call("get_saved_ids").size() == 1562, "chunk-set property-budget rejection leaves record count unchanged")
 
 	budget_registry.queue_free()
 	property_registry.queue_free()

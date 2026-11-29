@@ -23,6 +23,19 @@ func _run() -> void:
 	assert(registry.register_vein(IRON_ID, iron, now_unix))
 	assert(registry.register_vein(GOLD_ID, gold, now_unix))
 
+	var selected_chunks: Array = ["earth/sector-30/chunk-0"]
+	var valid_chunk_snapshot: Dictionary = registry.to_chunk_set_snapshot(selected_chunks)
+	assert(not valid_chunk_snapshot.is_empty(), "Valid live records produce a chunk-set snapshot")
+	assert(registry.validate_chunk_set_snapshot(selected_chunks, valid_chunk_snapshot, now_unix), "Chunk-set snapshot passes full preflight")
+	var stored_records_before_invalid_capture: Dictionary = registry.get("_saved_records").duplicate(true)
+	iron.max_units = 0
+	var invalid_chunk_snapshot: Dictionary = registry.to_chunk_set_snapshot(selected_chunks)
+	assert(not invalid_chunk_snapshot.is_empty(), "Chunk-set capture returns a local snapshot without mutating saved records")
+	assert(not registry.validate_chunk_set_snapshot(selected_chunks, invalid_chunk_snapshot, now_unix), "Chunk-set preflight rejects the invalid live vein record")
+	assert(registry.get("_saved_records") == stored_records_before_invalid_capture, "Rejected chunk-set preflight leaves last known-good saved records unchanged")
+	iron.max_units = 8
+	assert(registry.to_chunk_set_snapshot(selected_chunks) == valid_chunk_snapshot, "Valid chunk-set capture recovers after the invalid live field is corrected")
+
 	var before: Dictionary = registry.to_save_dict()
 	var invalid_late_record: Dictionary = before.duplicate(true)
 	invalid_late_record["veins"][IRON_ID]["remaining_units"] = 2
