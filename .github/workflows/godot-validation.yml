@@ -17,6 +17,7 @@ on:
       - 'PROJECT_INDEX.md'
       - 'docs/**'
       - '.github/workflows/godot-validation.yml'
+      - '.github/workflows/windows-backrooms-save-validation.yml'
   workflow_dispatch:
 
 permissions:
