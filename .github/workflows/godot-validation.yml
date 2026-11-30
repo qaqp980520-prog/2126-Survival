@@ -4813,7 +4813,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $stdout = Join-Path $env:RUNNER_TEMP 'windows-root-import.stdout'
           $stderr = Join-Path $env:RUNNER_TEMP 'windows-root-import.stderr'
-          $process = Start-Process -FilePath $env:GODOT_EXE -ArgumentList @('--headless', '--path', '.', '--editor', '--quit') -Wait -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          $process = Start-Process -FilePath $env:GODOT_EXE -ArgumentList @('--headless', '--import', '--path', '.') -Wait -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
           $logLines = @()
           if (Test-Path -LiteralPath $stdout) { $logLines += Get-Content -LiteralPath $stdout }
           if (Test-Path -LiteralPath $stderr) { $logLines += Get-Content -LiteralPath $stderr }
@@ -4824,6 +4824,9 @@ jobs:
           }
           if ($logText -match '(?m)^(SCRIPT ERROR:|ERROR:)') {
             throw 'Godot reported a script or resource import error on Windows.'
+          }
+          if ($logText -match 'Scan thread aborted') {
+            throw 'Godot resource import scan aborted before imported resources were ready.'
           }
 
       - name: Run Backrooms save recovery barrier integration on Windows
