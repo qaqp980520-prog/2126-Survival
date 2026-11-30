@@ -32,7 +32,7 @@ The intended sequence is:
 
 1. Finish writing the temporary file and close the Godot stream.
 2. Open the exact temporary file without following a final symlink, then call `fsync()` (or a stronger platform-specific operation where required).
-3. After each namespace-changing operation (rename, replacement, unlink/archive), open the containing directory and synchronize that directory entry with `fsync(directory_fd)`.
+3. After each namespace-changing operation (rename, replacement, unlink/archive, or creation of a new directory component), open the containing directory and synchronize that directory entry with `fsync(directory_fd)`. When a save path requires creating multiple parent directories, synchronize each newly created directory's parent as part of the creation sequence; syncing only the final save directory is insufficient to persist its own name in its parent.
 4. Treat any synchronization error as a failed durability stage; do not promote the save as durable and do not clear a recovery barrier.
 
 The Linux man-pages contract explicitly distinguishes file synchronization from directory-entry persistence: synchronizing the file alone does not necessarily persist the containing directory entry; the directory descriptor must also be synchronized.
