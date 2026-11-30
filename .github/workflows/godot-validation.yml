@@ -1,5 +1,8 @@
 name: Godot headless validation
 
+permissions:
+  contents: read
+
 on:
   push:
     branches:
@@ -17,6 +20,7 @@ on:
       - 'PROJECT_INDEX.md'
       - 'docs/**'
       - '.github/workflows/godot-validation.yml'
+      - '.github/workflows/production-surface-world-save-validation.yml'
   workflow_dispatch:
 
 concurrency:
@@ -26,13 +30,15 @@ concurrency:
 jobs:
   godot-full-validation:
     name: Godot Full Compatibility Gate
-    timeout-minutes: 15
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     container:
       image: barichello/godot-ci:4.3
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Prepare candidate files when not yet merged
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"

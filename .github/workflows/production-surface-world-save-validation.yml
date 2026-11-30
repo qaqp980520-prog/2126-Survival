@@ -1,5 +1,8 @@
 name: Production SurfaceWorld Save Validation
 
+permissions:
+  contents: read
+
 on:
   pull_request:
     paths:
@@ -32,14 +35,16 @@ on:
 
 jobs:
   validate:
-    name: Production SurfaceWorld Save/Load Regression
+    name: Production SurfaceWorld Save/Load Regression (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     container:
       image: barichello/godot-ci:4.3
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Verify production save inputs
         shell: bash
         run: |
@@ -69,3 +74,103 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git clean -fd
           test -z "$(git status --porcelain)"
+
+  windows-validate:
+    name: Production SurfaceWorld Save/Load Regression (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download and verify official Godot 4.3 Windows build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'Godot_v4.3-stable_win64.exe.zip'
+          $installDir = Join-Path $env:RUNNER_TEMP 'godot-4.3-win64'
+          $downloadUrl = 'https://downloads.godotengine.org/?flavor=stable&platform=windows.64&slug=win64.exe.zip&version=4.3'
+          Invoke-WebRequest -Uri $downloadUrl -OutFile $archive
+
+          $expectedSha256 = '8f2c75b734bd956027ae3ca92c41f78b5d5a255dacc0f20e4e3c523c545ad410'
+          $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "Godot 4.3 archive SHA-256 mismatch: $actualSha256"
+          }
+
+          Expand-Archive -LiteralPath $archive -DestinationPath $installDir -Force
+          $godot = Get-ChildItem -LiteralPath $installDir -Filter 'Godot_v4.3-stable_win64.exe' -File -Recurse | Select-Object -First 1
+          if ($null -eq $godot) {
+            throw 'Godot 4.3 Windows executable was not found in the verified archive.'
+          }
+
+          $versionOut = Join-Path $env:RUNNER_TEMP 'godot-version.stdout'
+          $versionErr = Join-Path $env:RUNNER_TEMP 'godot-version.stderr'
+          $versionProcess = Start-Process -FilePath $godot.FullName -ArgumentList @('--headless', '--version') -Wait -PassThru -NoNewWindow -RedirectStandardOutput $versionOut -RedirectStandardError $versionErr
+          $versionLines = @()
+          if (Test-Path -LiteralPath $versionOut) { $versionLines += Get-Content -LiteralPath $versionOut }
+          if (Test-Path -LiteralPath $versionErr) { $versionLines += Get-Content -LiteralPath $versionErr }
+          $versionText = $versionLines -join [Environment]::NewLine
+          Write-Output $versionText
+          if ($versionProcess.ExitCode -ne 0 -or $versionText -notmatch '4\.3\.stable') {
+            throw "Unexpected Godot version or failed version probe (exit $($versionProcess.ExitCode))."
+          }
+
+          "GODOT_EXE=$($godot.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Import and parse the root project on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stdout = Join-Path $env:RUNNER_TEMP 'windows-root-import.stdout'
+          $stderr = Join-Path $env:RUNNER_TEMP 'windows-root-import.stderr'
+          $process = Start-Process -FilePath $env:GODOT_EXE -ArgumentList @('--headless', '--import', '--path', '.') -Wait -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          $logLines = @()
+          if (Test-Path -LiteralPath $stdout) { $logLines += Get-Content -LiteralPath $stdout }
+          if (Test-Path -LiteralPath $stderr) { $logLines += Get-Content -LiteralPath $stderr }
+          $logText = $logLines -join [Environment]::NewLine
+          Write-Output $logText
+          if ($process.ExitCode -ne 0) {
+            throw "Windows root-project import failed with exit code $($process.ExitCode)."
+          }
+          if ($logText -match '(?m)^(SCRIPT ERROR:|ERROR:)') {
+            throw 'Godot reported a script or resource import error on Windows.'
+          }
+          if ($logText -match 'Scan thread aborted') {
+            throw 'Godot resource import scan aborted before imported resources were ready.'
+          }
+      - name: Run production SurfaceWorld save/load regressions on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stdout = Join-Path $env:RUNNER_TEMP 'windows-production-surface-save.stdout'
+          $stderr = Join-Path $env:RUNNER_TEMP 'windows-production-surface-save.stderr'
+          $process = Start-Process -FilePath $env:GODOT_EXE -ArgumentList @('--headless', '--path', '.', '--script', 'res://tests/production_surface_world_test.gd') -Wait -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          $logLines = @()
+          if (Test-Path -LiteralPath $stdout) { $logLines += Get-Content -LiteralPath $stdout }
+          if (Test-Path -LiteralPath $stderr) { $logLines += Get-Content -LiteralPath $stderr }
+          $logText = $logLines -join [Environment]::NewLine
+          Write-Output $logText
+
+          if ($process.ExitCode -ne 0) {
+            throw "Windows production SurfaceWorld save roundtrip exited with code $($process.ExitCode)."
+          }
+          if ($logText -match '(?m)^(SCRIPT ERROR:|ERROR:|FAIL:)') {
+            throw 'Godot reported a script/runtime error or failed assertion on Windows.'
+          }
+          if ($logText -match '(?m)^SKIP:') {
+            throw 'A required Windows filesystem regression was skipped; investigate runner privileges or filesystem support.'
+          }
+          if ($logText -notmatch 'Production surface world integration tests passed\.') {
+            throw 'The expected Windows production SurfaceWorld save/load success marker was not emitted.'
+          }
+      - name: Verify clean validation workspace
+        if: always()
+        shell: pwsh
+        run: |
+          git config --global --add safe.directory $env:GITHUB_WORKSPACE
+          git clean -fd
+          $status = git status --porcelain
+          if ($LASTEXITCODE -ne 0 -or $status) {
+            throw "Windows validation workspace is not clean: $status"
+          }
