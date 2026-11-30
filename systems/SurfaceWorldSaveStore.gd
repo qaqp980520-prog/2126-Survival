@@ -308,9 +308,20 @@ static func recover_interrupted_write(path: String, payload_validator: Callable,
 			return {"ok": false, "reason": "invalid_primary_could_not_be_archived", "error": archive_error}
 	var restore_error: int = _rename_path(previous_path, path, rename_operation)
 	if restore_error != OK:
-		if not archive_path.is_empty():
-			_rename_path(archive_path, path, rename_operation)
-		return {"ok": false, "reason": "previous_primary_restore_failed", "error": restore_error}
+		var rollback_error: int = OK
+		var rollback_attempted: bool = not archive_path.is_empty()
+		if rollback_attempted:
+			rollback_error = _rename_path(archive_path, path, rename_operation)
+		return {
+			"ok": false,
+			"reason": "previous_primary_restore_failed",
+			"error": restore_error,
+			"recovery_required": true,
+			"rollback_attempted": rollback_attempted,
+			"rollback_error": rollback_error,
+			"archive_path": archive_path,
+			"previous_path": previous_path
+		}
 	var verified_primary: Dictionary = read_valid_file(path, payload_validator)
 	if not bool(verified_primary.get("ok", false)):
 		return {"ok": false, "reason": "restored_previous_primary_failed_verification", "recovery_required": true}
