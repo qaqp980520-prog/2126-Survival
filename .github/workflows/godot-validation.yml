@@ -4781,7 +4781,7 @@ jobs:
           $downloadUrl = 'https://downloads.godotengine.org/?flavor=stable&platform=windows.64&slug=win64.exe.zip&version=4.3'
           Invoke-WebRequest -Uri $downloadUrl -OutFile $archive
 
-          $expectedSha256 = '8f2c75b734bd956027ae3ca92c41f78d5b5a255dacc0f20e4e3c523c545ad410'
+          $expectedSha256 = '8f2c75b734bd956027ae3ca92c41f78b5d5a255dacc0f20e4e3c523c545ad410'
           $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actualSha256 -ne $expectedSha256) {
             throw "Godot 4.3 archive SHA-256 mismatch: $actualSha256"
