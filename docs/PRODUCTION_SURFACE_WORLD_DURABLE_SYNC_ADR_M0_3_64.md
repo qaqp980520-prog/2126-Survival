@@ -181,3 +181,73 @@ Process termination and CI are not substitutes for physical power-loss tests. Us
 - No native code, GDExtension binary, save-store behavior, or save schema changed.
 - Godot runtime tests are not applicable to this document-only commit; the PR’s Full Gate remains the required repository regression check.
 - The proposal is not accepted as a production durability guarantee. Implementation must wait for platform API review and build-matrix proof.
+
+
+## 12. Run 511 — exact mutation inventory against the production implementation
+
+This audit is based on `systems/SurfaceWorldSaveStore.gd` at PR #452 HEAD `151f0622f5128443d51c7cb7cf082c59f2639733`, blob `e937953a31e8b07ee8ea3ae833e4f485b70715ff` (397 lines). The line references below are source locations at that exact parent commit; they are not claims that durability hooks already exist.
+
+### 12.1 Mutation inventory
+
+| Method / source lines | Existing mutation | Required durability boundary before the operation can be treated as committed |
+|---|---|---|
+| `write_atomic()` 102, 112, 122, 126, 138–139, 147–148, 153–155, 161–162, 165–166, 170–171, 174–175, 179, 186, 201 | Removes stale or failed `.restore.tmp`, `.bak.tmp`, `.tmp`, `.bak`, and `.previous` files | After a successful unlink that is part of a completed recovery/commit, synchronize the containing directory. Failure-path cleanup must not erase the only validated recovery copy; a cleanup-sync failure is reported as pending/uncertain rather than silently ignored. |
+| `write_atomic()` 106 | `DirAccess.make_dir_recursive_absolute(parent_path)` | For every directory component actually created, synchronize the directory that contains that new component. The recursive helper does not expose which components were newly created, so an implementation must enumerate/create components deliberately or otherwise prove the required parent syncs. |
+| `write_atomic()` 114–124 | Creates and writes `.tmp`, calls `FileAccess.flush()`, closes, then reads back | After close, sync the exact temporary file at the requested file-data level; then read back and validate. A successful readback alone is not a durability operation. |
+| `write_atomic()` 141–143 | Copies Primary to `.bak.tmp` using `DirAccess.copy_absolute()` | Sync the copied `.bak.tmp` file before it is accepted as a durable backup candidate; verify bytes/payload; only then promote it. |
+| `write_atomic()` 153–159 | Removes an old valid Backup or renames an invalid Backup to a unique corrupt archive | Sync the containing directory after the namespace change. Preserve the valid Primary and the verified `.bak.tmp` until the replacement is safely promoted. |
+| `write_atomic()` 168–181 | Renames `.bak.tmp` to `.bak`, removes stale Previous, renames Primary to Previous, then promotes `.tmp` to Primary | Sync the containing directory after each state transition that the recovery algorithm relies on. The Primary-promotion directory sync is a hard gate before reporting the new Primary as durable. |
+| `write_atomic()` 181–205 | Rolls Previous back to Primary on promotion failure; later removes Previous or archives it | Sync the directory after rollback and after final cleanup/archive. If rollback or its sync fails, keep the recovery barrier active and preserve all remaining artifacts. |
+| `promote_backup()` 218–258 | Removes `.restore.tmp`, copies Backup to it, optionally archives corrupt Primary, promotes restore temp, and may roll the archive back | Sync the copied restore-temp file before promotion; sync the containing directory after archive, promotion, rollback, and successful cleanup. Do not report backup recovery complete until the restored Primary and its namespace transition have passed the requested sync level. |
+| `recover_interrupted_write()` 268–313 | Removes a redundant Previous, archives invalid Previous/Primary, calls backup promotion, or restores Previous to Primary | Every unlink/archive/restore/rollback transition must use the same directory-sync contract. The recovery barrier must not clear merely because readback validates if a required namespace sync failed. |
+| `_rename_path()` 374–379 and `_remove_file_if_present()` 381–386 | Central wrappers for rename and unlink | Keep the wrappers as observable mutation points for deterministic fault injection, but do not hide sync failures in these helpers. The caller must receive the operation stage, affected path(s), and native error. |
+
+Current save-family sidecars share one parent directory, so the common case needs one parent-directory sync after a same-directory rename/unlink. The provider contract must nevertheless define both source and destination parent syncs for any future cross-directory rename. A rename across directories is not covered by syncing only one side.
+
+### 12.2 File-data and namespace ordering
+
+The minimum ordering for a newly written candidate is:
+
+1. Write and close the file through the existing GDScript writer.
+2. Sync that exact file at the requested file-data level.
+3. Read back and validate the same expected bytes/envelope.
+4. Perform the existing GDScript rename/promotion.
+5. Sync every affected parent directory before the state machine reports the transition committed.
+
+For copied Backup and Restore Temp candidates, the copy operation is also a file-data producer: sync the destination file before validating/promoting it. A directory sync cannot substitute for syncing the copied file's contents.
+
+For newly created parent directories, record which components did not exist before creation and sync each containing parent after creating its child entry. Merely syncing the final save directory does not persist the name of that directory in its own parent.
+
+### 12.3 API contract refinements
+
+The initial path-based interface needs these additional requirements before implementation:
+
+- `sync_file(path, expected_sha256, requested_level)` must securely resolve the path without following a final symlink/reparse point, verify the bytes through the same opened handle/descriptor, and sync that same handle. This prevents a path swap from causing the provider to sync a different file than the candidate whose digest was validated.
+- `sync_parent_directory(entry_path, requested_level)` must resolve and sync the containing directory even when the final entry has just been unlinked or renamed. It must also accept a newly created directory path when the caller needs to sync that directory's parent entry.
+- The provider must report the exact achieved level and method; it must never convert a weaker operation into the requested stronger level.
+- The GDScript `rename_operation` and `_remove_file_if_present()` path operations currently remain path-based. The native sync provider alone does not eliminate a hostile concurrent path-replacement race around those existing operations. If concurrent same-user tampering is in the threat model, namespace mutations eventually need descriptor/handle-relative operations or an explicitly documented threat-model boundary.
+
+### 12.4 Required fault-injection matrix
+
+Add an injectable durability-operation seam, analogous to the existing `rename_operation` seam, so tests can fail each operation deterministically without requiring real power interruption.
+
+| Injected failure | Required assertion |
+|---|---|
+| Parent-directory sync after directory creation | No save write proceeds under a falsely claimed namespace-durable level. |
+| Temp file sync | Existing valid Primary/Backup bytes remain recoverable; new Primary is not promoted as durable. |
+| Backup-temp file sync | Existing Backup is not discarded and Primary is not staged until the new backup candidate is safe. |
+| Backup archive/replacement directory sync | Preserve Primary and remaining candidate/archive files; report the exact uncertain stage. |
+| Primary-to-Previous directory sync | Do not proceed to Primary promotion as if the staged state were durable. |
+| Temp-to-Primary directory sync | Return failure with recovery required; preserve Previous/Backup/Temp artifacts and keep the barrier active. |
+| Rollback directory sync | Do not clear the recovery barrier; report rollback namespace uncertainty. |
+| Restore-temp file sync | Do not promote the copied Backup. |
+| Corrupt archive / Previous restore directory sync | Do not report interrupted-write recovery complete until the namespace state is synchronized. |
+| Post-commit cleanup directory sync | Preserve the already-synchronized Primary; report cleanup pending separately from primary-commit durability and retain any artifact that cannot safely be removed. |
+
+Each test must assert the original Primary/Backup byte snapshots, the exact recovery report phase/reason, the `recovery_required` state, and whether retry/restart recovery can reach a validated state. Process termination tests remain separate from physical power-loss tests.
+
+### 12.5 Run 511 audit conclusion
+
+The exact source review confirms that the ADR's happy-path sequence is necessary but not sufficient by itself: `promote_backup()` and `recover_interrupted_write()` contain additional copy, unlink, archive, restore, and rollback mutations that need the same durability contract. This appendix closes that design-inventory gap; it does not add runtime hooks or claim any new durability capability.
+
+Source: `systems/SurfaceWorldSaveStore.gd` at #452 HEAD `151f0622f5128443d51c7cb7cf082c59f2639733`, blob `e937953a31e8b07ee8ea3ae833e4f485b70715ff`.
