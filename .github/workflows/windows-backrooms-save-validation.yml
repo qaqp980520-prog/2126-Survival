@@ -1,0 +1,97 @@
+name: Windows Backrooms save persistence validation
+
+on:
+  pull_request:
+    paths:
+      - 'systems/**'
+      - 'world/**'
+      - 'prototypes/**'
+      - 'tests/**'
+      - 'project.godot'
+      - '.github/workflows/windows-backrooms-save-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-backrooms-save-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-backrooms-save:
+    name: Godot 4.3 Windows Backrooms save roundtrip
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Download and verify official Godot 4.3 Windows build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'Godot_v4.3-stable_win64.exe.zip'
+          $installDir = Join-Path $env:RUNNER_TEMP 'godot-4.3-win64'
+          $downloadUrl = 'https://downloads.godotengine.org/?flavor=stable&platform=windows.64&slug=win64.exe.zip&version=4.3'
+          Invoke-WebRequest -Uri $downloadUrl -OutFile $archive
+
+          $expectedSha256 = '8f2c75b734bd956027ae3ca92c41f78b5d5a255dacc0f20e4e3c523c545ad410'
+          $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "Godot 4.3 archive SHA-256 mismatch: $actualSha256"
+          }
+
+          Expand-Archive -LiteralPath $archive -DestinationPath $installDir -Force
+          $godot = Get-ChildItem -LiteralPath $installDir -Filter 'Godot_v4.3-stable_win64.exe' -File -Recurse | Select-Object -First 1
+          if ($null -eq $godot) {
+            throw 'Godot 4.3 Windows executable was not found in the verified archive.'
+          }
+
+          $versionOutput = & $godot.FullName --headless --version 2>&1
+          $versionExitCode = $LASTEXITCODE
+          $versionText = ($versionOutput | ForEach-Object { "$_" }) -join [Environment]::NewLine
+          Write-Output $versionText
+          if ($versionExitCode -ne 0 -or $versionText -notmatch '4\.3\.stable') {
+            throw "Unexpected Godot version or failed version probe (exit $versionExitCode)."
+          }
+
+          "GODOT_EXE=$($godot.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Import and parse the root project on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $logPath = Join-Path $env:RUNNER_TEMP 'windows-root-import.log'
+          $output = & $env:GODOT_EXE --headless --path . --editor --quit 2>&1
+          $exitCode = $LASTEXITCODE
+          $output | ForEach-Object { "$_" } | Tee-Object -FilePath $logPath
+          $logText = ($output | ForEach-Object { "$_" }) -join [Environment]::NewLine
+          if ($exitCode -ne 0) {
+            throw "Windows root-project import failed with exit code $exitCode."
+          }
+          if ($logText -match '(?m)^(SCRIPT ERROR:|ERROR:)') {
+            throw 'Godot reported a script or resource import error on Windows.'
+          }
+
+      - name: Run Backrooms save recovery barrier integration on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $logPath = Join-Path $env:RUNNER_TEMP 'windows-backrooms-save-roundtrip.log'
+          $output = & $env:GODOT_EXE --headless --path . --script res://tests/world_session_save_roundtrip_test.gd 2>&1
+          $exitCode = $LASTEXITCODE
+          $output | ForEach-Object { "$_" } | Tee-Object -FilePath $logPath
+          $logText = ($output | ForEach-Object { "$_" }) -join [Environment]::NewLine
+
+          if ($exitCode -ne 0) {
+            throw "Windows Backrooms save roundtrip exited with code $exitCode."
+          }
+          if ($logText -match '(?m)^(SCRIPT ERROR:|ERROR:|FAIL:)') {
+            throw 'Godot reported a script/runtime error or failed assertion on Windows.'
+          }
+          if ($logText -notmatch 'Active world save roundtrip integration tests passed\.') {
+            throw 'The expected Windows Backrooms save roundtrip success marker was not emitted.'
+          }
