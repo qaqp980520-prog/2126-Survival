@@ -4793,12 +4793,16 @@ jobs:
             throw 'Godot 4.3 Windows executable was not found in the verified archive.'
           }
 
-          $versionOutput = & $godot.FullName --headless --version 2>&1
-          $versionExitCode = $LASTEXITCODE
-          $versionText = ($versionOutput | ForEach-Object { "$_" }) -join [Environment]::NewLine
+          $versionOut = Join-Path $env:RUNNER_TEMP 'godot-version.stdout'
+          $versionErr = Join-Path $env:RUNNER_TEMP 'godot-version.stderr'
+          $versionProcess = Start-Process -FilePath $godot.FullName -ArgumentList @('--headless', '--version') -Wait -PassThru -NoNewWindow -RedirectStandardOutput $versionOut -RedirectStandardError $versionErr
+          $versionLines = @()
+          if (Test-Path -LiteralPath $versionOut) { $versionLines += Get-Content -LiteralPath $versionOut }
+          if (Test-Path -LiteralPath $versionErr) { $versionLines += Get-Content -LiteralPath $versionErr }
+          $versionText = $versionLines -join [Environment]::NewLine
           Write-Output $versionText
-          if ($versionExitCode -ne 0 -or $versionText -notmatch '4\.3\.stable') {
-            throw "Unexpected Godot version or failed version probe (exit $versionExitCode)."
+          if ($versionProcess.ExitCode -ne 0 -or $versionText -notmatch '4\.3\.stable') {
+            throw "Unexpected Godot version or failed version probe (exit $($versionProcess.ExitCode))."
           }
 
           "GODOT_EXE=$($godot.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -4807,13 +4811,16 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $logPath = Join-Path $env:RUNNER_TEMP 'windows-root-import.log'
-          $output = & $env:GODOT_EXE --headless --path . --editor --quit 2>&1
-          $exitCode = $LASTEXITCODE
-          $output | ForEach-Object { "$_" } | Tee-Object -FilePath $logPath
-          $logText = ($output | ForEach-Object { "$_" }) -join [Environment]::NewLine
-          if ($exitCode -ne 0) {
-            throw "Windows root-project import failed with exit code $exitCode."
+          $stdout = Join-Path $env:RUNNER_TEMP 'windows-root-import.stdout'
+          $stderr = Join-Path $env:RUNNER_TEMP 'windows-root-import.stderr'
+          $process = Start-Process -FilePath $env:GODOT_EXE -ArgumentList @('--headless', '--path', '.', '--editor', '--quit') -Wait -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          $logLines = @()
+          if (Test-Path -LiteralPath $stdout) { $logLines += Get-Content -LiteralPath $stdout }
+          if (Test-Path -LiteralPath $stderr) { $logLines += Get-Content -LiteralPath $stderr }
+          $logText = $logLines -join [Environment]::NewLine
+          Write-Output $logText
+          if ($process.ExitCode -ne 0) {
+            throw "Windows root-project import failed with exit code $($process.ExitCode)."
           }
           if ($logText -match '(?m)^(SCRIPT ERROR:|ERROR:)') {
             throw 'Godot reported a script or resource import error on Windows.'
@@ -4823,14 +4830,17 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $logPath = Join-Path $env:RUNNER_TEMP 'windows-backrooms-save-roundtrip.log'
-          $output = & $env:GODOT_EXE --headless --path . --script res://tests/world_session_save_roundtrip_test.gd 2>&1
-          $exitCode = $LASTEXITCODE
-          $output | ForEach-Object { "$_" } | Tee-Object -FilePath $logPath
-          $logText = ($output | ForEach-Object { "$_" }) -join [Environment]::NewLine
+          $stdout = Join-Path $env:RUNNER_TEMP 'windows-backrooms-save-roundtrip.stdout'
+          $stderr = Join-Path $env:RUNNER_TEMP 'windows-backrooms-save-roundtrip.stderr'
+          $process = Start-Process -FilePath $env:GODOT_EXE -ArgumentList @('--headless', '--path', '.', '--script', 'res://tests/world_session_save_roundtrip_test.gd') -Wait -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          $logLines = @()
+          if (Test-Path -LiteralPath $stdout) { $logLines += Get-Content -LiteralPath $stdout }
+          if (Test-Path -LiteralPath $stderr) { $logLines += Get-Content -LiteralPath $stderr }
+          $logText = $logLines -join [Environment]::NewLine
+          Write-Output $logText
 
-          if ($exitCode -ne 0) {
-            throw "Windows Backrooms save roundtrip exited with code $exitCode."
+          if ($process.ExitCode -ne 0) {
+            throw "Windows Backrooms save roundtrip exited with code $($process.ExitCode)."
           }
           if ($logText -match '(?m)^(SCRIPT ERROR:|ERROR:|FAIL:)') {
             throw 'Godot reported a script/runtime error or failed assertion on Windows.'
