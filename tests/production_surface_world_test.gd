@@ -46,6 +46,7 @@ class RejectingQuickUseRestore extends "res://systems/SurvivalQuickUse.gd":
 var failures: Array[String] = []
 var world: Node3D
 var _promotion_fail_path: String = ""
+var _recovery_fail_rollback: bool = false
 var _fail_chunk_coord: Vector2i = Vector2i(999999, 999999)
 
 func _initialize() -> void:
@@ -787,6 +788,80 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(FileAccess.get_file_as_string(promotion_path) == last_valid_primary, "interrupted promotion recovery restores the last valid primary byte-for-byte")
 	_promotion_fail_path = ""
 
+	var recovery_rollback_path: String = "user://production_surface_world_recovery_rollback_test.json"
+	_cleanup_save_test_files(recovery_rollback_path)
+	_expect(bool(world.call("save_game", recovery_rollback_path)), "recovery-rollback fixture creates a valid primary")
+	var recovery_rollback_primary_text: String = FileAccess.get_file_as_string(recovery_rollback_path)
+	var recovery_rollback_stage_error: Error = DirAccess.rename_absolute(
+		ProjectSettings.globalize_path(recovery_rollback_path),
+		ProjectSettings.globalize_path(recovery_rollback_path + ".previous")
+	)
+	_expect(recovery_rollback_stage_error == OK, "recovery-rollback fixture stages the valid primary as Previous")
+	var recovery_rollback_invalid_file := FileAccess.open(recovery_rollback_path, FileAccess.WRITE)
+	_expect(recovery_rollback_invalid_file != null, "recovery-rollback fixture opens an invalid Primary replacement")
+	if recovery_rollback_invalid_file != null:
+		recovery_rollback_invalid_file.store_string("{invalid")
+		recovery_rollback_invalid_file.close()
+	_promotion_fail_path = recovery_rollback_path
+	var recovery_rollback_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		recovery_rollback_path,
+		Callable(world, "_validate_world_save_payload"),
+		Callable(self, "_rename_fail_previous_restore_and_optional_rollback")
+	)
+	_expect(not bool(recovery_rollback_report.get("ok", false)), "failed Previous restore is reported")
+	_expect(bool(recovery_rollback_report.get("recovery_required", false)), "failed Previous restore always reports recovery required")
+	_expect(bool(recovery_rollback_report.get("rollback_attempted", false)), "failed Previous restore reports that archive rollback was attempted")
+	_expect(int(recovery_rollback_report.get("rollback_error", ERR_UNAVAILABLE)) == OK, "successful archive rollback reports an OK rollback error")
+	_expect(FileAccess.file_exists(recovery_rollback_path + ".previous"), "failed Previous restore retains the validated Previous file")
+	_expect(FileAccess.get_file_as_string(recovery_rollback_path) == "{invalid", "successful archive rollback restores the original invalid Primary for a safe retry")
+	_promotion_fail_path = ""
+	var recovery_rollback_retry: Dictionary = SaveStoreScript.recover_interrupted_write(
+		recovery_rollback_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(recovery_rollback_retry.get("ok", false)), "Previous restore recovery succeeds after the injected obstruction is removed")
+	_expect(FileAccess.get_file_as_string(recovery_rollback_path) == recovery_rollback_primary_text, "Previous restore retry recovers the original valid Primary bytes")
+
+	var recovery_double_failure_path: String = "user://production_surface_world_recovery_double_failure_test.json"
+	_cleanup_save_test_files(recovery_double_failure_path)
+	_expect(bool(world.call("save_game", recovery_double_failure_path)), "double-failure fixture creates a valid primary")
+	var recovery_double_failure_primary_text: String = FileAccess.get_file_as_string(recovery_double_failure_path)
+	var recovery_double_failure_stage_error: Error = DirAccess.rename_absolute(
+		ProjectSettings.globalize_path(recovery_double_failure_path),
+		ProjectSettings.globalize_path(recovery_double_failure_path + ".previous")
+	)
+	_expect(recovery_double_failure_stage_error == OK, "double-failure fixture stages the valid primary as Previous")
+	var recovery_double_failure_invalid_file := FileAccess.open(recovery_double_failure_path, FileAccess.WRITE)
+	_expect(recovery_double_failure_invalid_file != null, "double-failure fixture opens an invalid Primary replacement")
+	if recovery_double_failure_invalid_file != null:
+		recovery_double_failure_invalid_file.store_string("{invalid")
+		recovery_double_failure_invalid_file.close()
+	_promotion_fail_path = recovery_double_failure_path
+	_recovery_fail_rollback = true
+	var recovery_double_failure_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		recovery_double_failure_path,
+		Callable(world, "_validate_world_save_payload"),
+		Callable(self, "_rename_fail_previous_restore_and_optional_rollback")
+	)
+	var recovery_double_failure_archive: String = str(recovery_double_failure_report.get("archive_path", ""))
+	_expect(not bool(recovery_double_failure_report.get("ok", false)), "double failure reports Previous restore failure")
+	_expect(bool(recovery_double_failure_report.get("recovery_required", false)), "double failure retains an explicit recovery requirement")
+	_expect(bool(recovery_double_failure_report.get("rollback_attempted", false)), "double failure records the attempted archive rollback")
+	_expect(int(recovery_double_failure_report.get("rollback_error", OK)) != OK, "double failure preserves the archive rollback error")
+	_expect(not FileAccess.file_exists(recovery_double_failure_path) and FileAccess.file_exists(recovery_double_failure_path + ".previous"), "double failure preserves Previous while Primary remains absent")
+	_expect(not recovery_double_failure_archive.is_empty() and FileAccess.file_exists(recovery_double_failure_archive), "double failure preserves the archived invalid Primary")
+	_promotion_fail_path = ""
+	_recovery_fail_rollback = false
+	var recovery_double_failure_retry: Dictionary = SaveStoreScript.recover_interrupted_write(
+		recovery_double_failure_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(recovery_double_failure_retry.get("ok", false)), "double-failure recovery succeeds after both injected failures are removed")
+	_expect(FileAccess.get_file_as_string(recovery_double_failure_path) == recovery_double_failure_primary_text, "double-failure recovery restores the original valid Primary bytes")
+
+	_cleanup_save_test_files(recovery_rollback_path)
+	_cleanup_save_test_files(recovery_double_failure_path)
+
 	_cleanup_save_test_files(interrupted_path)
 	_expect(bool(world.call("save_game", interrupted_path)), "restart-recovery fixture writes its first valid primary")
 	var interrupted_primary_text: String = FileAccess.get_file_as_string(interrupted_path)
@@ -1005,6 +1080,14 @@ func _rename_fail_primary_and_rollback(source_absolute: String, destination_abso
 func _rename_fail_primary_promotion(source_absolute: String, destination_absolute: String) -> int:
 	var primary_absolute: String = ProjectSettings.globalize_path(_promotion_fail_path)
 	if destination_absolute == primary_absolute and source_absolute.ends_with(".tmp"):
+		return ERR_CANT_CREATE
+	return DirAccess.rename_absolute(source_absolute, destination_absolute)
+
+func _rename_fail_previous_restore_and_optional_rollback(source_absolute: String, destination_absolute: String) -> int:
+	var primary_absolute: String = ProjectSettings.globalize_path(_promotion_fail_path)
+	if destination_absolute == primary_absolute and source_absolute.ends_with(".previous"):
+		return ERR_CANT_CREATE
+	if _recovery_fail_rollback and destination_absolute == primary_absolute and source_absolute.contains(".corrupt."):
 		return ERR_CANT_CREATE
 	return DirAccess.rename_absolute(source_absolute, destination_absolute)
 
