@@ -64,7 +64,16 @@ Full Gate log audit:
 - Live compare from parent PR #459 HEAD `2c97cc740a873945f2a5d8a554d676cc9c074039` to product #461 HEAD: **29 ahead / 0 behind**.
 - The previous product #461 HEAD `03cabe3f718959f6846145fb28d8a71641a4b8fe` is preserved on backup branch `backup/pr461-before-node24-checkout-2026-11-29-run498`.
 
-A second, redundant PR-triggered workflow batch was created after promotion onto the product branch. At the latest audit, 19 of its 20 workflows had completed successfully; the duplicate Full Gate [Run 46277355950](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46277355950) still reported `in_progress` after step 411 (“Import and parse KROLL Sonar Triangulator”) had completed successfully, with later steps still pending and no subsequent log output after 2026-11-29T15:21:59Z. This duplicate run is **not** counted as a pass. The exact same commit was already fully validated by the 20/20 candidate batch above. The GitHub integration available for this run has no workflow-cancel operation, so the stale run could not be cancelled here.
+### Post-promotion PR-triggered validation batch — final result (Run 500)
+
+The second PR-triggered batch on the promoted product commit `3834cfdc4ec6cdb9f389f452e8368b881a3208e4` is now completed: **20/20 workflows succeeded**.
+
+- Duplicate Full Gate [Run 46277355950](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46277355950): completed successfully; job `141391492938`; **553/553 steps successful, 0 failed, 0 skipped**.
+- Production SurfaceWorld Save Validation [Run 46277355702](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46277355702): completed successfully.
+- Mineral Grid Streaming Lifecycle Validation [Run 46277355711](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46277355711): completed successfully.
+- Run 103–119 focused validations: **17/17 workflows succeeded**.
+
+Together with the earlier candidate PR #474 batch (20/20), GitHub now reports **40/40 completed successful PR-triggered workflow runs** for the same exact product commit. This is two 20-workflow batches on one commit, not 40 distinct test suites. The earlier `in_progress` status and stalled-log observation are historical and superseded by the completed result.
 
 ## Import / deployment
 
@@ -80,4 +89,4 @@ No manual import is required. These are GitHub Actions YAML workflow files. Chan
 
 ## Next step
 
-Obtain parent-first independent review for product PR #461 and the rest of the core chain. Reconcile the redundant product-triggered Full Gate run if GitHub continues to report it as active. Keep `main` unchanged until independent review and repository-admin branch protection / required checks are in place.
+Obtain parent-first independent review for product PR #461 and the rest of the core chain. Keep `main` unchanged until independent review and enforceable repository branch protection / required checks are in place.
