@@ -859,6 +859,39 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(bool(recovery_double_failure_retry.get("ok", false)), "double-failure recovery succeeds after both injected failures are removed")
 	_expect(FileAccess.get_file_as_string(recovery_double_failure_path) == recovery_double_failure_primary_text, "double-failure recovery restores the original valid Primary bytes")
 
+	var missing_primary_recovery_path: String = "user://production_surface_world_missing_primary_recovery_test.json"
+	_cleanup_save_test_files(missing_primary_recovery_path)
+	_expect(bool(world.call("save_game", missing_primary_recovery_path)), "missing-primary recovery fixture creates a valid Primary")
+	var missing_primary_previous_text: String = FileAccess.get_file_as_string(missing_primary_recovery_path)
+	var missing_primary_stage_error: Error = DirAccess.rename_absolute(
+		ProjectSettings.globalize_path(missing_primary_recovery_path),
+		ProjectSettings.globalize_path(missing_primary_recovery_path + ".previous")
+	)
+	_expect(missing_primary_stage_error == OK, "missing-primary fixture stages the valid Primary as Previous")
+	_promotion_fail_path = missing_primary_recovery_path
+	var missing_primary_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		missing_primary_recovery_path,
+		Callable(world, "_validate_world_save_payload"),
+		Callable(self, "_rename_fail_previous_restore_and_optional_rollback")
+	)
+	_expect(not bool(missing_primary_report.get("ok", false)), "missing-primary Previous restore failure is reported")
+	_expect(bool(missing_primary_report.get("recovery_required", false)), "missing-primary restore failure keeps the recovery barrier required")
+	_expect(not bool(missing_primary_report.get("rollback_attempted", true)), "missing-primary restore failure does not claim an archive rollback")
+	_expect(int(missing_primary_report.get("rollback_error", ERR_UNAVAILABLE)) == OK, "missing-primary restore failure reports no rollback error when no rollback was attempted")
+	_expect(str(missing_primary_report.get("archive_path", "")) == "", "missing-primary restore failure reports no nonexistent archive path")
+	_expect(not FileAccess.file_exists(missing_primary_recovery_path), "missing-primary restore failure leaves Primary absent")
+	_expect(FileAccess.file_exists(missing_primary_recovery_path + ".previous"), "missing-primary restore failure preserves Previous")
+	_expect(FileAccess.get_file_as_string(missing_primary_recovery_path + ".previous") == missing_primary_previous_text, "missing-primary restore failure preserves Previous bytes exactly")
+	_expect(int(missing_primary_report.get("error", OK)) == ERR_CANT_CREATE, "missing-primary restore failure preserves the injected rename error")
+	_promotion_fail_path = ""
+	var missing_primary_retry: Dictionary = SaveStoreScript.recover_interrupted_write(
+		missing_primary_recovery_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(missing_primary_retry.get("ok", false)), "missing-primary Previous recovery succeeds after the obstruction is removed")
+	_expect(FileAccess.get_file_as_string(missing_primary_recovery_path) == missing_primary_previous_text, "missing-primary retry restores the original valid Primary bytes")
+	_cleanup_save_test_files(missing_primary_recovery_path)
+
 	_cleanup_save_test_files(recovery_rollback_path)
 	_cleanup_save_test_files(recovery_double_failure_path)
 
