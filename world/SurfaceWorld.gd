@@ -7,6 +7,7 @@ const UndergroundMineDirectorScript = preload("res://systems/UndergroundMineDire
 const StaminaScript = preload("res://systems/SurvivalStamina.gd")
 const QuickUseScript = preload("res://systems/SurvivalQuickUse.gd")
 const StreamingDiagnosticsPanelScript = preload("res://systems/MineralGridStreamingDiagnosticsPanel.gd")
+const BackroomsProductionPortalControllerScript = preload("res://systems/BackroomsProductionPortalController.gd")
 const MINE_CHUNK_ID: String = "underground/mine_0_0"
 const MINE_ENTRY_SURFACE: Vector3 = Vector3(1.5, 0.0, 7.5)
 const MINE_ENTRY_SURFACE_RETURN: Vector3 = Vector3(1.5, 2.0, 7.5)
@@ -51,6 +52,7 @@ var _surface_stream_request_id: int = -1
 var _surface_stream_rollback_position: Vector3 = Vector3.ZERO
 var _surface_stream_target_position: Vector3 = Vector3.ZERO
 var _surface_stream_target_velocity: Vector3 = Vector3.ZERO
+var _backrooms_portal_controller: Node
 
 func _enter_tree() -> void:
 	add_to_group("production_surface_world")
@@ -66,12 +68,70 @@ func _ready() -> void:
 		inventory_bridge.connect("inventory_changed", Callable(self, "_on_inventory_changed"))
 	_build_environment()
 	_build_player()
+	if not _initialize_backrooms_portal_controller():
+		push_error("Surface world could not initialize the production Backrooms portal controller.")
 	_build_hud()
 	if not _sync_streaming(int(Time.get_unix_time_from_system())):
 		push_error("Surface world could not create its initial chunk window.")
 	if not _build_underground_mine():
 		push_error("Surface world could not register its underground mine chunk.")
 	_build_mine_entrance_visual()
+
+
+func _initialize_backrooms_portal_controller() -> bool:
+	var controller := BackroomsProductionPortalControllerScript.new() as Node
+	if controller == null:
+		return false
+	controller.name = "BackroomsProductionPortalController"
+	add_child(controller)
+	if not bool(controller.call("configure", self, player, chunk_controller, world_seed)):
+		controller.queue_free()
+		return false
+	_backrooms_portal_controller = controller
+	return true
+
+## Keep the SurfaceWorld chunk snapshot anchored at the surface return position
+## while the player is temporarily exploring the separate Backrooms runtime.
+func serialize_stream_state() -> Dictionary:
+	var payload: Dictionary = super.serialize_stream_state()
+	if payload.is_empty() or _backrooms_portal_controller == null:
+		return {}
+	var backrooms_state: Dictionary = _backrooms_portal_controller.call("serialize_state")
+	if backrooms_state.is_empty():
+		return {}
+	payload["backrooms_portal_runtime"] = backrooms_state
+	if bool(_backrooms_portal_controller.call("is_in_backrooms")):
+		var surface_position: Vector3 = _backrooms_portal_controller.call("get_surface_save_position")
+		payload["player_position"] = [surface_position.x, surface_position.y, surface_position.z]
+	return payload
+
+func restore_stream_state(payload: Dictionary, now_unix: int = -1) -> bool:
+	if _backrooms_portal_controller == null:
+		return false
+	var backrooms_value: Variant = payload.get("backrooms_portal_runtime", null)
+	var backrooms_state: Dictionary
+	if backrooms_value is Dictionary:
+		backrooms_state = backrooms_value.duplicate(true)
+	else:
+		backrooms_state = _backrooms_portal_controller.call("create_empty_save_state")
+	if backrooms_state.is_empty():
+		return false
+	var baseline_payload: Dictionary = serialize_stream_state()
+	if baseline_payload.is_empty():
+		return false
+	if not super.restore_stream_state(payload, now_unix):
+		return false
+	if not bool(_backrooms_portal_controller.call("restore_state", backrooms_state)):
+		var base_rollback: bool = super.restore_stream_state(baseline_payload, now_unix)
+		var controller_rollback: bool = bool(_backrooms_portal_controller.call("restore_state", baseline_payload.get("backrooms_portal_runtime", {})))
+		if not base_rollback or not controller_rollback:
+			push_error("SurfaceWorld Backrooms save restore rollback was incomplete.")
+		_camera_interaction_target_cache.clear()
+		_refresh_hud()
+		return false
+	_camera_interaction_target_cache.clear()
+	_refresh_hud()
+	return true
 
 func _build_environment() -> void:
 	var world_environment := WorldEnvironment.new()
@@ -156,7 +216,7 @@ func _build_hud() -> void:
 	panel.anchor_bottom = 1.0
 	panel.offset_left = -116.0
 	panel.offset_right = 116.0
-	panel.offset_top = -240.0
+	panel.offset_top = -286.0
 	panel.offset_bottom = -10.0
 	layer.add_child(panel)
 	var grid := GridContainer.new()
@@ -173,6 +233,7 @@ func _build_hud() -> void:
 	_add_touch_button(grid, "terrain", "TERRAIN")
 	_add_touch_button(grid, "crate", "CRATE")
 	_add_touch_button(grid, "shaft", "DESCEND")
+	_add_touch_button(grid, "return", "RETURN")
 	_add_touch_button(grid, "deeper", "DOWN ONE")
 	_add_touch_button(grid, "sprint", "SPRINT")
 	_add_touch_button(grid, "quick_1", "1 BERRIES")
@@ -218,6 +279,8 @@ func _add_touch_button(parent: GridContainer, key: String, label_text: String) -
 			button.pressed.connect(_on_touch_terrain_pressed)
 		"shaft":
 			button.pressed.connect(_on_touch_shaft_pressed)
+		"return":
+			button.pressed.connect(_on_touch_return_pressed)
 		"deeper":
 			button.pressed.connect(_on_touch_deeper_pressed)
 		"sprint":
@@ -241,6 +304,12 @@ func _on_touch_shaft_pressed() -> void:
 
 func _on_touch_deeper_pressed() -> void:
 	_descend_mine_layer()
+
+func _on_touch_return_pressed() -> void:
+	if _backrooms_portal_controller != null:
+		var result: Dictionary = _backrooms_portal_controller.call("return_to_surface")
+		_world_object_action_message = "Returned to SurfaceWorld." if bool(result.get("ok", false)) else "Backrooms return failed: %s." % str(result.get("reason", "unknown"))
+		_refresh_hud()
 
 func _set_touch_direction(direction: String) -> void:
 	_touch_directions[direction] = true
@@ -383,7 +452,12 @@ func _physics_process(delta: float) -> void:
 	_tick_stamina(delta, movement.length_squared() > 0.0001, _sprint_active)
 	var previous_position: Vector3 = player.global_position
 	player.move_and_slide()
-	if _is_underground:
+	if _backrooms_portal_controller != null and bool(_backrooms_portal_controller.call("is_in_backrooms")):
+		if not bool(_backrooms_portal_controller.call("update_player_position")):
+			player.global_position = previous_position
+			player.velocity = Vector3.ZERO
+			_world_object_action_message = "Backrooms cell streaming failed; movement was rolled back."
+	elif _is_underground:
 		var current_mine_grid: Vector2i = mine_director.get_grid_coordinate(player.global_position)
 		var current_mine_layer: int = mine_director.get_layer_index(player.global_position)
 		if current_mine_grid != _last_mine_grid or current_mine_layer != _last_mine_layer_index:
@@ -498,6 +572,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toggle_mine_access()
 			elif key_event.keycode == KEY_V:
 				_descend_mine_layer()
+			elif key_event.keycode == KEY_B and _backrooms_portal_controller != null and bool(_backrooms_portal_controller.call("is_in_backrooms")):
+				var return_result: Dictionary = _backrooms_portal_controller.call("return_to_surface")
+				_world_object_action_message = "Returned to SurfaceWorld." if bool(return_result.get("ok", false)) else "Backrooms return failed: %s." % str(return_result.get("reason", "unknown"))
+				get_viewport().set_input_as_handled()
+				_refresh_hud()
 			elif key_event.keycode == KEY_ESCAPE:
 				_mouse_look_active = false
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -523,13 +602,17 @@ func _interact_current_target() -> Dictionary:
 			_world_object_action_message = "Backrooms portal is no longer available."
 			_refresh_hud()
 			return {"ok": false, "action": "portal_unavailable"}
-		var activated: bool = bool(portal.call("interact", player))
-		_world_object_action_message = "Backrooms portal activation requested." if activated else "Backrooms portal is outside interaction range."
+		if _backrooms_portal_controller == null:
+			return {"ok": false, "action": "portal_unavailable", "reason": "transition_controller_unavailable"}
+		var transition_result: Dictionary = _backrooms_portal_controller.call("interact_portal", portal)
+		var activated: bool = bool(transition_result.get("ok", false))
+		_world_object_action_message = "Entered %s." % str(transition_result.get("destination_level", "Backrooms")) if activated else "Portal transition failed: %s." % str(transition_result.get("reason", "unknown"))
 		_refresh_hud()
 		return {
 			"ok": activated,
-			"action": "portal_entered" if activated else "portal_unavailable",
-			"portal_id": int(portal.get("portal_id"))
+			"action": "portal_entered" if activated else "portal_transition_failed",
+			"portal_id": int(portal.get("portal_id")),
+			"reason": str(transition_result.get("reason", ""))
 		}
 	return _interact_nearest_crop_plot()
 
@@ -1259,6 +1342,8 @@ func _resolve_camera_interaction_target(collider: Object) -> Dictionary:
 	return {}
 
 func get_interaction_prompt_text() -> String:
+	if _backrooms_portal_controller != null and bool(_backrooms_portal_controller.call("is_in_backrooms")):
+		return "B / RETURN TO SURFACE"
 	var target: Dictionary = get_camera_interaction_target()
 	if target.is_empty():
 		return "NO INTERACTION IN SIGHT"
@@ -1295,7 +1380,8 @@ func _refresh_hud() -> void:
 		interaction_prompt.text = get_interaction_prompt_text()
 	var status: Dictionary = get_world_session_status()
 	var active_count: int = chunk_controller.get_loaded_chunk_ids().size() if chunk_controller != null else 0
-	var grid_text := str(mine_director.get_grid_coordinate(player.global_position)) if _is_underground and mine_director != null and player != null else (str(director.get_grid_coordinate(player.global_position)) if director != null and player != null else "n/a")
+	var in_backrooms: bool = _backrooms_portal_controller != null and bool(_backrooms_portal_controller.call("is_in_backrooms"))
+	var grid_text := "BACKROOMS" if in_backrooms else (str(mine_director.get_grid_coordinate(player.global_position)) if _is_underground and mine_director != null and player != null else (str(director.get_grid_coordinate(player.global_position)) if director != null and player != null else "n/a"))
 	var movement_profile: Dictionary = get_player_movement_profile(_sprint_active)
 	var weight := float(movement_profile.get("weight_kg", 0.0))
 	var limit := float(movement_profile.get("limit_kg", 65.0))
@@ -1312,20 +1398,26 @@ func _refresh_hud() -> void:
 	var stamina_value: float = float(movement_profile.get("stamina", 100.0))
 	var stamina_max: float = float(movement_profile.get("stamina_max", 100.0))
 	_mine_layer_index = mine_director.get_layer_index(player.global_position) if _is_underground and mine_director != null and player != null else 0
-	var layer_name: String = "UNDERGROUND MINE · LEVEL %02d" % (_mine_layer_index + 1) if _is_underground else "SURFACE WORLD"
+	var layer_name: String = "BACKROOMS · " + str(_backrooms_portal_controller.call("get_current_level")) if in_backrooms else ("UNDERGROUND MINE · LEVEL %02d" % (_mine_layer_index + 1) if _is_underground else "SURFACE WORLD")
 	if touch_buttons.has("crate"):
-		(touch_buttons["crate"] as Button).text = "CACHE" if _is_underground else "CRATE"
+		var crate_button: Button = touch_buttons["crate"] as Button
+		crate_button.text = "CACHE" if _is_underground else "CRATE"
+		crate_button.disabled = in_backrooms
 	if touch_buttons.has("shaft"):
-		(touch_buttons["shaft"] as Button).text = ("UP ONE LEVEL" if _mine_layer_index > 0 else "SURFACE") if _is_underground else "DESCEND"
+		var shaft_button: Button = touch_buttons["shaft"] as Button
+		shaft_button.text = ("UP ONE LEVEL" if _mine_layer_index > 0 else "SURFACE") if _is_underground else "DESCEND"
+		shaft_button.disabled = in_backrooms
+	if touch_buttons.has("return"):
+		(touch_buttons["return"] as Button).disabled = not in_backrooms
 	if touch_buttons.has("deeper"):
-		(touch_buttons["deeper"] as Button).disabled = not _is_underground or _mine_layer_index >= UndergroundMineDirectorScript.MAX_LAYER_INDEX
+		(touch_buttons["deeper"] as Button).disabled = in_backrooms or not _is_underground or _mine_layer_index >= UndergroundMineDirectorScript.MAX_LAYER_INDEX
 	if touch_buttons.has("crop"):
 		var interaction_button: Button = touch_buttons["crop"] as Button
-		interaction_button.disabled = _is_underground
+		interaction_button.disabled = _is_underground or in_backrooms
 		var current_target: Dictionary = get_camera_interaction_target()
 		interaction_button.text = "PORTAL" if str(current_target.get("kind", "")) == "portal" else "CROP"
 	if touch_buttons.has("terrain"):
-		(touch_buttons["terrain"] as Button).disabled = _is_underground
+		(touch_buttons["terrain"] as Button).disabled = _is_underground or in_backrooms
 	if touch_buttons.has("sprint"):
 		(touch_buttons["sprint"] as Button).text = "SPRINT ON" if _sprint_active else "SPRINT"
 	for slot_index in range(QuickUseScript.SLOT_COUNT):
@@ -1338,7 +1430,7 @@ func _refresh_hud() -> void:
 		var quick_button: Button = touch_buttons[quick_key] as Button
 		quick_button.text = "%s%d %s x%d" % [">" if selected else "", slot_index + 1, item_id.to_upper(), item_count]
 		quick_button.disabled = item_count <= 0 or stamina_value >= stamina_max
-	var action_help: String = "E crop · F crate · T terrain · G shaft · 1-4 ration · C use" if not _is_underground else "F cache / mine · G up · V down at lift · 1-4 ration · C use"
+	var action_help: String = "B return · 1-4 ration · C use" if in_backrooms else ("E crop · F crate · T terrain · G shaft · 1-4 ration · C use" if not _is_underground else "F cache / mine · G up · V down at lift · 1-4 ration · C use")
 	hud.text = "2126 SURVIVAL // %s\nWASD move · SHIFT sprint · SPACE jump · RMB look · F3 stream log · %s · F10 test hub\nGrid: %s   Chunks: %d   Veins: %d   Crops: %d   Objects: %d\nCarry: %.1f / %.1f kg   Move: %d%% (%s)   %s\nStamina: %.0f / %.0f\n%s\n%s" % [
 		layer_name, action_help, grid_text, active_count, int(status.get("saved_vein_count", 0)),
 		int(status.get("saved_crop_count", 0)), int(status.get("saved_world_object_count", 0)),
