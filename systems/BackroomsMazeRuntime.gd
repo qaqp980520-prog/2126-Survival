@@ -55,7 +55,6 @@ func update_player_position(world_position: Vector3, force: bool = false) -> boo
 		if is_instance_valid(old_cell):
 			old_cell.queue_free()
 		_loaded_cells.erase(key)
-	_set_collision_enabled(self, _runtime_active)
 	return true
 
 func set_runtime_active(active: bool) -> void:
@@ -71,6 +70,17 @@ func get_level_id() -> String:
 
 func get_loaded_cell_count() -> int:
 	return _loaded_cells.size()
+
+func get_spawned_entity_ids() -> Array[String]:
+	var result: Array[String] = []
+	for cell_root_value in _loaded_cells.values():
+		var cell_root: Node3D = cell_root_value as Node3D
+		if cell_root == null or not is_instance_valid(cell_root):
+			continue
+		for child in cell_root.get_children():
+			if child is Node3D and child.has_meta("backrooms_entity_id"):
+				result.append(str(child.get_meta("backrooms_entity_id")))
+	return result
 
 func clear_runtime() -> void:
 	for child in get_children():
@@ -151,9 +161,10 @@ func _create_cell(cell: Vector2i) -> void:
 		light.shadow_enabled = false
 		root.add_child(light)
 	_spawn_entity_visuals(root, cell, north_open)
+	_set_collision_enabled(root, _runtime_active)
 
 func _spawn_entity_visuals(cell_root: Node3D, cell: Vector2i, north_open: bool) -> void:
-	if DisplayServer.get_name() == "headless" or cell == Vector2i.ZERO:
+	if cell == Vector2i.ZERO:
 		return
 	for entity_id in EntityDirector.get_cell_spawns(level_id, cell):
 		if entity_id == "window" and north_open:
@@ -162,6 +173,9 @@ func _spawn_entity_visuals(cell_root: Node3D, cell: Vector2i, north_open: bool) 
 		entity_root.name = "Entity_" + entity_id
 		entity_root.set_meta("backrooms_entity_id", entity_id)
 		entity_root.set_meta("spawn_cell", cell)
+		if DisplayServer.get_name() == "headless":
+			cell_root.add_child(entity_root)
+			continue
 		var mesh_instance := MeshInstance3D.new()
 		var mesh: PrimitiveMesh = SphereMesh.new()
 		var material := StandardMaterial3D.new()
