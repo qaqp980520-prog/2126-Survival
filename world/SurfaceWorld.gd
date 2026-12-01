@@ -173,7 +173,7 @@ func _build_hud() -> void:
 	panel.anchor_bottom = 1.0
 	panel.offset_left = -116.0
 	panel.offset_right = 116.0
-	panel.offset_top = -286.0
+	panel.offset_top = -310.0
 	panel.offset_bottom = -10.0
 	layer.add_child(panel)
 	var grid := GridContainer.new()
