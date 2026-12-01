@@ -26,6 +26,8 @@ func _run() -> void:
 		_finish(1)
 		return
 	var surface_return_position: Vector3 = player.global_position
+	var null_meshes_before: Array[String] = _collect_null_mesh_paths(world, "SurfaceWorld")
+	print("Null MeshInstance3D paths before portal entry: " + str(null_meshes_before))
 	var legacy_surface_save: Dictionary = world.call("serialize_stream_state")
 	legacy_surface_save.erase("backrooms_portal_runtime")
 	_expect(bool(world.call("restore_stream_state", legacy_surface_save, int(Time.get_unix_time_from_system()))), "legacy SurfaceWorld saves without Backrooms state restore to an inactive portal session")
@@ -50,6 +52,9 @@ func _run() -> void:
 	var entered: Dictionary = controller.call("interact_active_portal")
 	_expect(bool(entered.get("ok", false)), "production portal enters the prepared Backrooms destination")
 	_expect(player.global_position.is_equal_approx(Vector3(0.0, 2.0, 0.0)), "entry commits the player at the validated Backrooms spawn position")
+	var null_meshes_after: Array[String] = _collect_null_mesh_paths(world, "SurfaceWorld")
+	print("Null MeshInstance3D paths after portal entry: " + str(null_meshes_after))
+	_expect(null_meshes_after.is_empty(), "production portal entry leaves no MeshInstance3D with a null mesh")
 	await process_frame
 	_expect(bool(controller.call("is_in_backrooms")), "successful entry activates the Backrooms location session")
 	_expect(str(controller.call("get_state_name")) == "IN_BACKROOMS", "transition manager records the committed Backrooms state")
@@ -115,6 +120,16 @@ func _run() -> void:
 	_expect(controller.get("_runtime") == null, "successful return releases the Backrooms runtime")
 	_expect(not bool(controller.call("has_active_portal")), "consumed portal is not recreated after return")
 	_finish(0 if failures.is_empty() else 1)
+
+func _collect_null_mesh_paths(node: Node, path: String) -> Array[String]:
+	var result: Array[String] = []
+	if node is MeshInstance3D:
+		var mesh_instance := node as MeshInstance3D
+		if mesh_instance.mesh == null:
+			result.append(path + "/" + str(node.name))
+	for child in node.get_children():
+		result.append_array(_collect_null_mesh_paths(child, path + "/" + str(child.name)))
+	return result
 
 func session_save_seed(controller: Node) -> int:
 	var snapshot: Dictionary = controller.call("get_session_snapshot")
