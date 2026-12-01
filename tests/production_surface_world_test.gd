@@ -1121,7 +1121,10 @@ func _test_durable_save_load(now_unix: int) -> void:
 		"ambiguous intent commit leaves a parseable persistent marker"
 	)
 	var first_write_intent_marker_data: Dictionary = first_write_intent_marker_parser.data if first_write_intent_marker_parser.data is Dictionary else {}
-	_expect(bool(first_write_intent_ambiguous_report.get("marker_matches_expected", false)), "ambiguous intent report confirms the committed marker matches the intended marker text")
+	_expect(
+		bool(first_write_intent_ambiguous_report.get("marker_matches_expected", false)),
+		"ambiguous intent report confirms the committed marker matches the intended marker fields: " + str(first_write_intent_ambiguous_report.get("marker_validation", {}))
+	)
 	_expect(
 		str(first_write_intent_marker_data.get("expected_sha256", "")) == first_write_intent_ambiguous_text.sha256_text()
 		and str(first_write_intent_marker_data.get("previous_sha256", "")) == "",
