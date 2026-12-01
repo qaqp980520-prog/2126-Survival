@@ -29,10 +29,11 @@ The injected rename operation performs the temporary-file rename and then corrup
 - the valid `.previous` source remains present and byte-identical;
 - the corrupted Primary is rejected by the production validator;
 - no stale `.restore.tmp` remains;
+- a `.restore.tmp` sidecar symlink is rejected by read, recovery, and write preflight on both Linux and native Windows, without changing target bytes;
 - after removing the injected corruption, retry restores the exact original Primary bytes;
 - `.previous` is consumed only after successful verification.
 
-The existing Previous-restore failure tests were adapted to inject failure at the new `.restore.tmp` promotion boundary, preserving their original failure/rollback assertions.
+The existing Previous-restore failure tests were adapted to inject failure at the new `.restore.tmp` promotion boundary, preserving their original failure/rollback assertions. The path-security suite also explicitly covers the new `.restore.tmp` sidecar symlink boundary.
 
 ## Dependencies
 
@@ -48,7 +49,7 @@ No scene import or asset attachment is required. Existing Production SurfaceWorl
 
 ## Validation Status
 
-Pending exact-head CI for this PR after adding the native Windows job. The earlier Linux-only run is not sufficient to close cross-platform validation. Local Godot 4.3 is unavailable; no local runtime test is claimed.
+Pending exact-head CI for this PR after adding the native Windows job and explicit `.restore.tmp` sidecar symlink regression. The earlier Linux-only run is not sufficient to close cross-platform validation. Local Godot 4.3 is unavailable; no local runtime test is claimed.
 
 ## Limitations
 
