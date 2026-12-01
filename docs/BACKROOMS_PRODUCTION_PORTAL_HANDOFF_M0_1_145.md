@@ -20,7 +20,7 @@ Connect the existing portal director, location-session contract, and two-phase t
 - `world/SurfaceWorld.gd`
   - Initializes the production controller, routes portal interaction through its result, pauses surface streaming while in Backrooms, adds keyboard/touch return, and wraps the existing stream-save contract.
 - `tests/production_surface_world_backrooms_portal_test.gd`
-  - Exercises portal state restore, build-failure preservation, successful entry, active-visit save/restore, failed return retention, and successful return retry.
+  - Exercises legacy-save compatibility, the real SurfaceWorld interaction router, portal state restore, build-failure preservation, successful entry, level-whitelist markers, active-visit save/restore, auxiliary-load rollback while already in Backrooms, failed return retention, successful return retry, touch RETURN state, and null-mesh diagnostics before/after entry.
 
 ## Dependencies and import
 
@@ -48,7 +48,9 @@ The exact-head PR must also pass the existing Godot 4.3 Full Compatibility Gate.
 - Failed runtime construction cancels the prepared transition and preserves the active portal.
 - Surface return uses the manager's retryable callback; a failed SurfaceWorld stream leaves the Backrooms session/runtime active.
 - Surface stream snapshots remain anchored at the saved SurfaceWorld return position while the player is in Backrooms; the Backrooms player position is stored separately in the location session.
+- The existing SurfaceWorld restore transaction validates the Backrooms payload before mutation and includes the previous portal/session state in its auxiliary rollback path.
 - Legacy stream saves without the new `backrooms_portal_runtime` key restore to a canonical inactive Backrooms state.
+- World-seed changes are propagated to the controller before applying the candidate Backrooms save and are restored on rollback.
 
 ## Limitations
 
