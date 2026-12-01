@@ -17,7 +17,7 @@ Target: `systems/SurfaceWorldSaveStore.gd`.
 - During recovery, accept the new Primary only when it validates and its SHA-256 matches the recorded expected text.
 - If the Primary instead matches the previous hash, retain the old Primary and resolve the unstarted/rolled-back transaction.
 - If the Primary is missing, invalid, or valid-but-different while `.previous` still matches the recorded previous hash, archive the unverified Primary, remove the intent, and delegate to the existing verified Previous restore path.
-- If `.previous` is unavailable, use `.bak` only when it validates and matches the recorded previous hash; otherwise fail closed.
+- If `.previous` is missing, invalid, or does not match the recorded hash, use `.bak` only when it validates and matches the same recorded hash; otherwise fail closed.
 - Remove an abandoned `.tmp` candidate only after the intent state is resolved, and keep the intent if temp cleanup fails.
 - Fail closed and retain the intent if neither the expected Primary nor the known-good Previous can be proven.
 - Remove the intent only after the transaction is resolved.
@@ -41,7 +41,7 @@ New cases verify:
 8. A committed Primary is recognized after interruption and its stale temp is cleaned.
 9. A malformed intent fails closed, preserves the Primary and marker, and can be retried after the marker is repaired.
 
-The change adds 46 recovery/staging/intent-integrity assertions, 9 sidecar-symlink assertions, and 14 reserved-base-path assertions (69 new assertions total).
+The change adds 52 recovery/staging/intent-integrity assertions, 9 sidecar-symlink assertions, and 14 reserved-base-path assertions (75 new assertions total).
 
 ## Files and Dependencies
 
