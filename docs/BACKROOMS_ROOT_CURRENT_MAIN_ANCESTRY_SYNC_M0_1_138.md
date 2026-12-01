@@ -1,3 +1,59 @@
+## Run 526 — current authoritative state (2026-12-02)
+
+This section supersedes the older Run 421/420/418 status statements below where they conflict. Historical records are retained for auditability.
+
+### Repository and main-based root PR #334
+
+- Repository: `qaqp980520-prog/2126-Survival`.
+- Current `main` HEAD: `ec166b8131c38eda43a0131e91113d484e045b1f`.
+- Root PR #334 branch HEAD: `91439afdde79e05f5ef9084ed87bd574f884eac4`; PR is Open / Ready for Review / Mergeable / Unmerged, 114 commits, 27 files, +2448 / -70, 0 independent reviews.
+- Root PR #334 exact-head Godot 4.3 Full Compatibility Gate: [run 45536720006](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/45536720006), job `138945016362`: 555/555 steps successful, 0 failed, 0 skipped. Its exact-commit PR workflow query returned 19/19 successful runs.
+- Compare current main → #334: 114 ahead / 2 behind, merge base `7e0eedd2d8ef126ee38f30350fe115814da7c313`, 27 changed files. The two main-only commits are the add/revert pair for `systems/SurfaceWorldSaveStore.gd`; comparing the recorded base to current main returns 2 ahead / 0 behind and 0 changed files.
+- No merge to main is included in this update.
+
+### Current child and synchronization branches
+
+- PR #335 current HEAD: `2b62a05639260b1dcb88f5ec69ef4d264242ad35`; Open / Draft / Mergeable / Unmerged, 0 independent reviews.
+- PR #336 current HEAD: `ab2313316d8da22bf1535822971b1d8a16e6560d`; Open / Draft / Mergeable / Unmerged, 0 independent reviews.
+- Live compare #334 → #335: 12 ahead / 3 behind, merge base `7859d9db78648c7d657f8aab91c97592a00228b3`; differences include the TransitionManager implementation, tests and docs.
+- Live compare #335 → #336: 5 ahead / 11 behind, merge base `729e21f54f13d7055fea2d6d1578705c845c54fa`; differences include the PortalDirector implementation, tests and docs.
+- Existing sync PR #432 targets the #335 feature branch, not main. Current base #335 HEAD is `2b62a05639260b1dcb88f5ec69ef4d264242ad35`; current sync HEAD is `342f6e5279176030f9fede5a564f01cd73899088`.
+- Compare #335 → #432: 7 ahead / 0 behind. Compare #334 → #432: 16 ahead / 0 behind. The only changed path relative to #335 is this ancestry document; the three child feature files remain unchanged.
+- PR #432 is Open / Ready for Review / Mergeable / Unmerged with 0 independent reviews. Its exact-head [Godot Full Compatibility Gate run 45550950068](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/45550950068), job `138991736150`, passed 555/555 steps, 0 failed, 0 skipped.
+- PR #432 is the existing synchronization bridge; do not create a duplicate sync PR. After independent review and approval, it may be merged into #335's feature branch. Then re-read the new #335 HEAD and recalculate #334 → #335 and #335 → #336. The old #335 → #336 compare must not be reused after #432 changes #335.
+- #335, #336, #337 and #376 each have one successful Full Compatibility Gate job with 555/555 steps. This is one workflow/job per exact head, not a 19/19 workflow-matrix claim for those PRs.
+
+### Downstream feature ancestry
+
+The direct Backrooms feature chain is:
+
+`#334 → #335 → #336 → #337 → #376 → #377 → #378 → #380 → #381 → #384 → #385 → #386 → #387 → #388 → #389 → #390 → #391 → #392 → #393 → #394 → #395 → #396 → #397 → #398 → #399 → #400`.
+
+All direct parent/child comparisons from #336 → #337 through #399 → #400 are currently 0 behind. This does not erase the two early #335/#336 divergences; the complete stack is not yet fully synchronized.
+
+- PR #400 current HEAD: `e142854471526923342e685bc86010344acddcaa`; Open / Ready / Mergeable / Unmerged.
+- PR #400 has one independent APPROVED review by `pedroseabradeoliveira-lang` (2026-12-01 13:03:15 UTC) and 19/19 successful PR-triggered workflows.
+- Required Full Gate [run 44760499038](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/44760499038): 570/570 successful steps.
+- The optional software-rendered Backrooms entity smoke job was skipped by its explicit branch-name condition; no graphical frame-capture pass is claimed.
+
+### Review governance and limitations
+
+- Independent reviews remain 0 on root #334 and synchronization PR #432. Ready for Review is not approval.
+- A request to review #334 using the #400 reviewer was rejected by GitHub (422); collaborator permission lookup returned `read`, which is not eligible for the collaborator-only review-request API. No request was created.
+- Branch-protection detail API returns 403 to the connected GitHub App; the Rulesets query returned an empty list. Current branch protection cannot be verified from this connection; no protection change is claimed.
+- No local Godot 4.3 environment is available in this run. The test evidence above comes from GitHub Actions.
+- This document is documentation-only: no runtime, scene, save-schema, input, project-setting or third-party dependency change. No manual resource import is required.
+
+### Next gate
+
+1. Obtain an eligible independent review for root #334 and sync PR #432.
+2. Merge #432 into #335's feature branch only after approval; then re-read #335 and re-evaluate #336.
+3. Synchronize #336 as required, inspect the shared PortalDirector/test diff, and rerun exact merge-candidate CI.
+4. Continue parent-first review and integration through #400. Do not merge any unreviewed stack into main.
+5. Preserve PR #400's existing approval only while its reviewed HEAD remains unchanged.
+
+---
+
 ## Run 421 — authoritative live-state reconciliation (2026-11-25)
 
 This section is the current checkpoint and supersedes earlier status statements below where they conflict. Historical sections are retained for auditability.
