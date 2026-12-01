@@ -395,7 +395,26 @@ static func _write_promotion_intent(path: String, expected_raw_text: String, pre
 		return {"ok": false, "reason": "promotion_intent_temp_verification_failed"}
 	var rename_error: int = _rename_path(marker_temp_path, marker_path, rename_operation)
 	if rename_error != OK:
-		_remove_file_if_present(marker_temp_path)
+		var marker_present_after_rename_error: bool = FileAccess.file_exists(marker_path) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(marker_path))
+		if marker_present_after_rename_error:
+			var marker_matches_expected: bool = FileAccess.file_exists(marker_path) and FileAccess.get_file_as_string(marker_path) == marker_text
+			return {
+				"ok": false,
+				"reason": "promotion_intent_promotion_failed_with_marker_present",
+				"error": rename_error,
+				"recovery_required": true,
+				"path": marker_path,
+				"marker_matches_expected": marker_matches_expected
+			}
+		if not _remove_file_if_present(marker_temp_path):
+			return {
+				"ok": false,
+				"reason": "promotion_intent_promotion_failed_temp_cleanup_failed",
+				"error": rename_error,
+				"recovery_required": false,
+				"path": marker_path,
+				"temp_path": marker_temp_path
+			}
 		return {"ok": false, "reason": "promotion_intent_promotion_failed", "error": rename_error}
 	if FileAccess.get_file_as_string(marker_path) != marker_text:
 		return {"ok": false, "reason": "promotion_intent_verification_failed", "recovery_required": true, "path": marker_path}
