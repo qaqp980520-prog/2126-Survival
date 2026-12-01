@@ -352,7 +352,7 @@ func restore_state(payload: Dictionary) -> bool:
 		return false
 	if candidate_active and int(candidate_session.get("surface_world_seed")) != _world_seed:
 		return false
-	var candidate_runtime: Node3D
+	var candidate_runtime: Node3D = null
 	if candidate_active:
 		candidate_runtime = MazeRuntimeScript.new() as Node3D
 		if candidate_runtime == null:
@@ -367,7 +367,7 @@ func restore_state(payload: Dictionary) -> bool:
 		)):
 			candidate_runtime.free()
 			return false
-	var candidate_visual: Area3D
+	var candidate_visual: Area3D = null
 	if not candidate_active and not candidate_portal.is_empty():
 		candidate_visual = PortalScene.instantiate() as Area3D
 		if candidate_visual == null:
@@ -403,6 +403,7 @@ func restore_state(payload: Dictionary) -> bool:
 		_set_collision_enabled(_surface_chunks, true)
 		if candidate_visual != null:
 			add_child(candidate_visual)
+			candidate_visual.visible = not bool(_surface_world.get("_is_underground"))
 			_portal_visual = candidate_visual
 	return true
 
