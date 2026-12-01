@@ -360,25 +360,28 @@ func restore_state(payload: Dictionary) -> bool:
 			return false
 		candidate_runtime.name = "ProductionBackroomsRuntime"
 		candidate_runtime.visible = false
+		add_child(candidate_runtime)
 		if not bool(candidate_runtime.call(
 			"configure",
 			str(candidate_session.get("level_id")),
 			int(candidate_session.get("backrooms_seed")),
 			candidate_session.get("backrooms_position")
 		)):
-			candidate_runtime.free()
+			candidate_runtime.queue_free()
 			return false
 	var candidate_visual: Area3D = null
 	if not candidate_active and not candidate_portal.is_empty():
 		candidate_visual = PortalScene.instantiate() as Area3D
 		if candidate_visual == null:
 			if candidate_runtime != null:
-				candidate_runtime.free()
+				candidate_runtime.queue_free()
 			return false
+		candidate_visual.visible = false
+		add_child(candidate_visual)
 		if not bool(candidate_visual.call("configure_from_director", candidate_portal, 0.0)):
-			candidate_visual.free()
+			candidate_visual.queue_free()
 			if candidate_runtime != null:
-				candidate_runtime.free()
+				candidate_runtime.queue_free()
 			return false
 		candidate_visual.connect("portal_entered", Callable(self, "_on_portal_entered"))
 		candidate_visual.call("set_external_interaction_router_enabled", true)
@@ -393,7 +396,6 @@ func restore_state(payload: Dictionary) -> bool:
 	_recovery_required = bool(recovery_value)
 	if candidate_active:
 		_runtime = candidate_runtime
-		add_child(_runtime)
 		_surface_chunks.visible = false
 		_set_collision_enabled(_surface_chunks, false)
 		_player.global_position = candidate_session.get("backrooms_position")
@@ -403,7 +405,6 @@ func restore_state(payload: Dictionary) -> bool:
 		_surface_chunks.visible = true
 		_set_collision_enabled(_surface_chunks, true)
 		if candidate_visual != null:
-			add_child(candidate_visual)
 			candidate_visual.visible = not bool(_surface_world.get("_is_underground"))
 			_portal_visual = candidate_visual
 	return true
