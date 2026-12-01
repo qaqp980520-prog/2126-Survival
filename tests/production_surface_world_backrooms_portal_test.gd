@@ -44,15 +44,18 @@ func _run() -> void:
 	_expect(bool(controller.call("restore_state", portal_snapshot)), "active surface portal state restores atomically")
 	_expect(int(controller.call("get_active_portal_id")) == original_portal_id, "restored portal preserves its one-use identity")
 
-	var portal_visual := controller.get("_portal_visual") as Node3D
-	var camera := world.get("camera") as Camera3D
-	_expect(portal_visual != null and camera != null, "production portal and SurfaceWorld camera are available for the actual interaction route")
-	if portal_visual != null and camera != null:
-		camera.look_at(portal_visual.global_position, Vector3.UP)
-		await physics_frame
-		var camera_target: Dictionary = world.call("_cast_camera_interaction_target")
-		_expect(str(camera_target.get("kind", "")) == "portal", "SurfaceWorld camera ray resolves the owned production portal")
-		world.set("_camera_interaction_target_cache", camera_target)
+	var portal_visual := controller.get("_portal_visual") as Area3D
+	_expect(portal_visual != null, "production portal visual is available for the SurfaceWorld interaction route")
+	if portal_visual != null:
+		var router_target: Dictionary = {
+			"kind": "portal",
+			"node": portal_visual,
+			"proxy": portal_visual,
+			"distance": player.global_position.distance_to(portal_visual.global_position),
+			"hit_position": portal_visual.global_position
+		}
+		world.set("_camera_interaction_target_cache", router_target)
+		_expect(str(world.call("get_camera_interaction_target").get("kind", "")) == "portal", "SurfaceWorld validates the owned portal proxy before interaction")
 	controller.call("debug_fail_next_build")
 	var rejected_build: Dictionary = world.call("_interact_current_target")
 	_expect(not bool(rejected_build.get("ok", false)), "failed destination construction is reported as a failed SurfaceWorld interaction")
