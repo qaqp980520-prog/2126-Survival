@@ -253,6 +253,13 @@ func is_in_backrooms() -> bool:
 func get_current_level() -> String:
 	return str(_session.call("get_current_level")) if _session != null else "Surface"
 
+func set_world_seed(seed: int) -> bool:
+	if seed < 0 or seed > 2147483647:
+		return false
+	_world_seed = seed
+	return true
+
+
 func get_state_name() -> String:
 	return str(_manager.call("get_state_name")) if _manager != null else "UNINITIALIZED"
 
@@ -279,10 +286,13 @@ func serialize_state() -> Dictionary:
 		"recovery_required": _recovery_required
 	}
 
-func create_empty_save_state() -> Dictionary:
+func create_empty_save_state(expected_seed: int = -1) -> Dictionary:
 	if not _configured:
 		return {}
-	var empty_director = PortalDirectorScript.new(_world_seed, _portal_bounds_for_player(), PORTAL_SAFE_DISTANCE)
+	var seed_to_use: int = expected_seed if expected_seed >= 0 else _world_seed
+	if seed_to_use < 0 or seed_to_use > 2147483647:
+		return {}
+	var empty_director = PortalDirectorScript.new(seed_to_use, _portal_bounds_for_player(), PORTAL_SAFE_DISTANCE)
 	var empty_session := SessionScript.new()
 	return {
 		"schema_version": STATE_SCHEMA_VERSION,
@@ -290,6 +300,34 @@ func create_empty_save_state() -> Dictionary:
 		"location_session": empty_session.call("to_save_dict"),
 		"recovery_required": false
 	}
+
+func validate_state(payload: Dictionary, expected_seed: int = -1) -> bool:
+	if not _configured:
+		return false
+	var schema_value: Variant = payload.get("schema_version", null)
+	var director_value: Variant = payload.get("portal_director", null)
+	var session_value: Variant = payload.get("location_session", null)
+	var recovery_value: Variant = payload.get("recovery_required", null)
+	if not (schema_value is int) or int(schema_value) != STATE_SCHEMA_VERSION:
+		return false
+	if not (director_value is Dictionary) or not (session_value is Dictionary) or not (recovery_value is bool):
+		return false
+	var seed_to_use: int = expected_seed if expected_seed >= 0 else _world_seed
+	if seed_to_use < 0 or seed_to_use > 2147483647:
+		return false
+	var candidate_director = PortalDirectorScript.new(seed_to_use, _portal_bounds_for_player(), PORTAL_SAFE_DISTANCE)
+	if not bool(candidate_director.call("load_save_dict", director_value)):
+		return false
+	var candidate_session := SessionScript.new()
+	if not bool(candidate_session.call("load_save_dict", session_value)):
+		return false
+	var candidate_active: bool = bool(candidate_session.call("is_active"))
+	var candidate_portal: Dictionary = candidate_director.get("active_portal")
+	if candidate_active and not candidate_portal.is_empty():
+		return false
+	if candidate_active and int(candidate_session.get("surface_world_seed")) != seed_to_use:
+		return false
+	return true
 
 func restore_state(payload: Dictionary) -> bool:
 	if not _configured:
