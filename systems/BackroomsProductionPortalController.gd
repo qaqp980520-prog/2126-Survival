@@ -135,7 +135,7 @@ func _enter_backrooms(portal_id: int) -> Dictionary:
 	if active_portal.is_empty() or int(active_portal.get("id", -1)) != portal_id:
 		return {"ok": false, "reason": "portal_is_not_active"}
 	var return_position: Vector3 = _player.global_position
-	var entry_position: Vector3 = ENTRY_POSITION
+	var entry_position: Vector3 = _surface_world.to_global(ENTRY_POSITION)
 	var prepared: Dictionary = _manager.call(
 		"prepare_portal_entry",
 		_director,
