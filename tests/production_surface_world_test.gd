@@ -1129,6 +1129,20 @@ func _test_durable_save_load(now_unix: int) -> void:
 	)
 	_expect(not bool(intent_invalid_primary_failure.get("ok", false)) and bool(intent_invalid_primary_failure.get("recovery_required", false)), "valid-but-different promotion with invalid Previous requires recovery")
 	_expect(FileAccess.file_exists(intent_invalid_primary_path + ".promotion"), "verified Backup hash is persisted in the promotion intent")
+	var intent_invalid_primary_failed_text: String = FileAccess.get_file_as_string(intent_invalid_primary_path)
+	var intent_invalid_primary_failed_previous_text: String = FileAccess.get_file_as_string(intent_invalid_primary_path + ".previous")
+	var intent_invalid_primary_known_good_backup_text: String = FileAccess.get_file_as_string(intent_invalid_primary_path + ".bak")
+	var intent_invalid_primary_untrusted_backup: Dictionary = SaveStoreScript.build_envelope(intent_invalid_primary_payload, now_unix + 35)
+	_expect(_write_test_text(intent_invalid_primary_path + ".bak", SaveStoreScript.encode_envelope(intent_invalid_primary_untrusted_backup)), "invalid-primary fixture replaces Backup with a different but validator-valid envelope")
+	var intent_invalid_primary_untrusted_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(
+		intent_invalid_primary_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(intent_invalid_primary_untrusted_recovery.get("ok", false)) and str(intent_invalid_primary_untrusted_recovery.get("reason", "")) == "promotion_intent_has_no_matching_previous_or_backup" and bool(intent_invalid_primary_untrusted_recovery.get("recovery_required", false)), "recovery rejects a valid but hash-mismatched Backup")
+	_expect(FileAccess.get_file_as_string(intent_invalid_primary_path) == intent_invalid_primary_failed_text, "untrusted Backup rejection preserves the promoted Primary")
+	_expect(FileAccess.get_file_as_string(intent_invalid_primary_path + ".previous") == intent_invalid_primary_failed_previous_text, "untrusted Backup rejection preserves the invalid Previous for diagnosis")
+	_expect(FileAccess.file_exists(intent_invalid_primary_path + ".promotion"), "untrusted Backup rejection retains the promotion intent")
+	_expect(_write_test_text(intent_invalid_primary_path + ".bak", intent_invalid_primary_known_good_backup_text), "invalid-primary fixture restores the hash-matched Backup")
 	_promotion_fail_path = ""
 	var intent_invalid_primary_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(
 		intent_invalid_primary_path,
