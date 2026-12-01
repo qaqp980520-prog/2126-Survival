@@ -129,6 +129,8 @@ func _on_portal_entered(body: Node3D, portal_id: int) -> void:
 func _enter_backrooms(portal_id: int) -> Dictionary:
 	if not _configured or _recovery_required:
 		return {"ok": false, "reason": "recovery_required"}
+	if bool(_surface_world.get("_is_underground")) or bool(_surface_world.get("_surface_stream_pending")):
+		return {"ok": false, "reason": "surface_world_not_ready"}
 	if is_in_backrooms() or _director == null or _manager == null:
 		return {"ok": false, "reason": "transition_unavailable"}
 	var active_portal := _get_active_portal()
@@ -420,6 +422,8 @@ func get_recovery_required() -> bool:
 
 func debug_spawn_portal() -> bool:
 	if not _configured or _recovery_required or is_in_backrooms() or has_active_portal():
+		return false
+	if bool(_surface_world.get("_is_underground")) or bool(_surface_world.get("_surface_stream_pending")):
 		return false
 	_director.set("world_bounds", _portal_bounds_for_player())
 	_director.set("next_spawn_in", 0.0)
