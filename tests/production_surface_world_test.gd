@@ -979,6 +979,22 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(not bool(missing_previous_hash_report.get("ok", false)) and str(missing_previous_hash_report.get("reason", "")) == "promotion_intent_schema_invalid", "missing previous-hash field is rejected instead of being treated as an empty first-write hash")
 	_expect(FileAccess.file_exists(first_write_path + ".restore.tmp"), "invalid first-write intent preserves the retained candidate")
 	_expect(_write_test_text(first_write_path + ".promotion", first_write_marker_text), "first-write schema fixture restores the explicit empty-hash marker")
+	_expect(_write_test_text(first_write_path + ".restore.tmp", first_write_candidate_text + " "), "first-write candidate fixture injects a hash-mismatched but parseable candidate")
+	var mismatched_candidate_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(mismatched_candidate_report.get("ok", false)) and str(mismatched_candidate_report.get("reason", "")) == "first_write_candidate_unverified", "hash-mismatched first-write candidate fails closed")
+	_expect(FileAccess.file_exists(first_write_path + ".promotion") and FileAccess.file_exists(first_write_path + ".restore.tmp"), "mismatched candidate rejection preserves the marker and candidate for diagnosis")
+	_expect(_write_test_text(first_write_path + ".restore.tmp", first_write_candidate_text), "first-write candidate fixture restores the exact candidate bytes")
+	_expect(DirAccess.remove_absolute(ProjectSettings.globalize_path(first_write_path + ".restore.tmp")) == OK, "first-write candidate fixture removes the retained candidate")
+	var missing_candidate_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(missing_candidate_report.get("ok", false)) and str(missing_candidate_report.get("reason", "")) == "first_write_candidate_missing", "missing first-write candidate fails closed")
+	_expect(FileAccess.file_exists(first_write_path + ".promotion"), "missing candidate rejection preserves the promotion intent")
+	_expect(_write_test_text(first_write_path + ".restore.tmp", first_write_candidate_text), "first-write candidate fixture restores the missing candidate for retry")
 	var first_write_mismatched_primary: Dictionary = SaveStoreScript.read_valid_file(
 		first_write_path,
 		Callable(world, "_validate_world_save_payload")
