@@ -273,6 +273,18 @@ func serialize_state() -> Dictionary:
 		"recovery_required": _recovery_required
 	}
 
+func create_empty_save_state() -> Dictionary:
+	if not _configured:
+		return {}
+	var empty_director = PortalDirectorScript.new(_world_seed, _portal_bounds_for_player(), PORTAL_SAFE_DISTANCE)
+	var empty_session := SessionScript.new()
+	return {
+		"schema_version": STATE_SCHEMA_VERSION,
+		"portal_director": empty_director.call("to_save_dict"),
+		"location_session": empty_session.call("to_save_dict"),
+		"recovery_required": false
+	}
+
 func restore_state(payload: Dictionary) -> bool:
 	if not _configured:
 		return false
