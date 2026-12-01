@@ -1,6 +1,7 @@
 extends SceneTree
 
 const WorldScene = preload("res://world/SurfaceWorld.tscn")
+const EntityDirector = preload("res://systems/BackroomsEntityDirector.gd")
 
 var failures: Array[String] = []
 
@@ -52,7 +53,13 @@ func _run() -> void:
 	_expect(runtime != null and runtime.visible, "successful entry activates the production Backrooms maze runtime")
 	if runtime != null:
 		_expect(int(runtime.call("get_loaded_cell_count")) == 25, "production Backrooms runtime creates the initial 5-by-5 streamed cell window")
-		_expect(str(runtime.call("get_level_id")) == str(entered.get("destination_level")), "maze runtime uses the committed destination level")
+		var active_level: String = str(runtime.call("get_level_id"))
+		_expect(active_level == str(entered.get("destination_level")), "maze runtime uses the committed destination level")
+		var allowed_entities: Array[String] = EntityDirector.get_allowed_entities(active_level)
+		var spawned_entities: Array = runtime.call("get_spawned_entity_ids")
+		for entity_id in spawned_entities:
+			_expect(allowed_entities.has(str(entity_id)), "production maze only spawns level-whitelisted entity IDs")
+		_expect(int(session_save_seed(controller)) >= 0, "location session exposes a valid derived Backrooms seed")
 	_expect(player.global_position.is_equal_approx(Vector3(0.0, 2.0, 0.0)), "player moves to the validated Backrooms entry position")
 
 	var backrooms_save: Dictionary = world.call("serialize_stream_state")
@@ -97,6 +104,10 @@ func _run() -> void:
 	_expect(controller.get("_runtime") == null, "successful return releases the Backrooms runtime")
 	_expect(not bool(controller.call("has_active_portal")), "consumed portal is not recreated after return")
 	_finish(0 if failures.is_empty() else 1)
+
+func session_save_seed(controller: Node) -> int:
+	var snapshot: Dictionary = controller.call("get_session_snapshot")
+	return int(snapshot.get("backrooms_seed", -1))
 
 func _expect(condition: bool, description: String) -> void:
 	if condition:
