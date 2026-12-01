@@ -50,6 +50,7 @@ var _recovery_fail_rollback: bool = false
 var _promotion_recovery_fail_path: String = ""
 var _promotion_recovery_fail_once: bool = false
 var _first_write_intent_fail_path: String = ""
+var _first_write_intent_ambiguous_path: String = ""
 var _fail_chunk_coord: Vector2i = Vector2i(999999, 999999)
 
 func _initialize() -> void:
@@ -1084,6 +1085,66 @@ func _test_durable_save_load(now_unix: int) -> void:
 	)
 	_cleanup_save_test_files(first_write_intent_failure_path)
 
+	var first_write_intent_ambiguous_path: String = "user://production_surface_world_first_write_intent_ambiguous_test.json"
+	_cleanup_save_test_files(first_write_intent_ambiguous_path)
+	var first_write_intent_ambiguous_text: String = SaveStoreScript.encode_envelope(
+		SaveStoreScript.build_envelope(world.call("serialize_stream_state"), now_unix + 39)
+	)
+	_first_write_intent_ambiguous_path = first_write_intent_ambiguous_path
+	var first_write_intent_ambiguous_report: Dictionary = SaveStoreScript.write_atomic(
+		first_write_intent_ambiguous_path,
+		first_write_intent_ambiguous_text,
+		Callable(world, "_validate_world_save_payload"),
+		Callable(self, "_rename_first_write_intent_then_report_failure")
+	)
+	_first_write_intent_ambiguous_path = ""
+	_expect(
+		not bool(first_write_intent_ambiguous_report.get("ok", false))
+		and str(first_write_intent_ambiguous_report.get("reason", "")) == "promotion_intent_promotion_failed_with_marker_present",
+		"first-write intent rename reports failure when the committed marker is already present"
+	)
+	_expect(bool(first_write_intent_ambiguous_report.get("recovery_required", false)), "ambiguous first-write intent outcome preserves the recovery barrier")
+	_expect(FileAccess.file_exists(first_write_intent_ambiguous_path + ".promotion"), "ambiguous first-write outcome retains the committed promotion marker")
+	_expect(FileAccess.file_exists(first_write_intent_ambiguous_path + ".restore.tmp"), "ambiguous first-write outcome retains its verified recovery candidate")
+	_expect(
+		FileAccess.get_file_as_string(first_write_intent_ambiguous_path + ".restore.tmp") == first_write_intent_ambiguous_text,
+		"ambiguous first-write outcome preserves the candidate envelope byte-for-byte"
+	)
+	_expect(not FileAccess.file_exists(first_write_intent_ambiguous_path), "ambiguous intent commit does not promote Primary before recovery")
+	_expect(not FileAccess.file_exists(first_write_intent_ambiguous_path + ".tmp"), "ambiguous intent failure removes only the ordinary write temp")
+	var first_write_intent_marker_parser := JSON.new()
+	_expect(
+		first_write_intent_marker_parser.parse(FileAccess.get_file_as_string(first_write_intent_ambiguous_path + ".promotion")) == OK
+		and first_write_intent_marker_parser.data is Dictionary,
+		"ambiguous intent commit leaves a parseable persistent marker"
+	)
+	_expect(
+		str(first_write_intent_marker_parser.data.get("expected_sha256", "")) == first_write_intent_ambiguous_text.sha256_text()
+		and str(first_write_intent_marker_parser.data.get("previous_sha256", "")) == "",
+		"ambiguous first-write marker retains the expected digest and explicit empty previous digest"
+	)
+	var first_write_intent_ambiguous_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_intent_ambiguous_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(
+		bool(first_write_intent_ambiguous_recovery.get("ok", false))
+		and str(first_write_intent_ambiguous_recovery.get("phase", "")) == "first_write_candidate_restored_after_failed_promotion",
+		"recovery consumes the committed intent and restores the verified first-write candidate"
+	)
+	_expect(
+		FileAccess.get_file_as_string(first_write_intent_ambiguous_path) == first_write_intent_ambiguous_text,
+		"ambiguous first-write recovery restores the exact requested Primary bytes"
+	)
+	_expect(
+		not FileAccess.file_exists(first_write_intent_ambiguous_path + ".restore.tmp")
+		and not FileAccess.file_exists(first_write_intent_ambiguous_path + ".promotion")
+		and not FileAccess.file_exists(first_write_intent_ambiguous_path + ".promotion.tmp")
+		and not FileAccess.file_exists(first_write_intent_ambiguous_path + ".tmp"),
+		"successful ambiguous-outcome recovery cleans all first-write sidecars"
+	)
+	_cleanup_save_test_files(first_write_intent_ambiguous_path)
+
 	var first_write_success_path: String = "user://production_surface_world_first_write_success_cleanup_test.json"
 	_cleanup_save_test_files(first_write_success_path)
 	var first_write_success_envelope: Dictionary = SaveStoreScript.build_envelope(
@@ -1699,6 +1760,16 @@ func _rename_fail_first_write_candidate_restore(source_absolute: String, destina
 func _rename_fail_first_write_intent_commit(source_absolute: String, destination_absolute: String) -> int:
 	var primary_absolute: String = ProjectSettings.globalize_path(_first_write_intent_fail_path)
 	if source_absolute == primary_absolute + ".promotion.tmp" and destination_absolute == primary_absolute + ".promotion":
+		return ERR_CANT_CREATE
+	return DirAccess.rename_absolute(source_absolute, destination_absolute)
+
+
+func _rename_first_write_intent_then_report_failure(source_absolute: String, destination_absolute: String) -> int:
+	var primary_absolute: String = ProjectSettings.globalize_path(_first_write_intent_ambiguous_path)
+	if source_absolute == primary_absolute + ".promotion.tmp" and destination_absolute == primary_absolute + ".promotion":
+		var rename_error: int = DirAccess.rename_absolute(source_absolute, destination_absolute)
+		if rename_error != OK:
+			return rename_error
 		return ERR_CANT_CREATE
 	return DirAccess.rename_absolute(source_absolute, destination_absolute)
 
