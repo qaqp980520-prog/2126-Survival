@@ -968,6 +968,17 @@ func _test_durable_save_load(now_unix: int) -> void:
 	var first_write_marker: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(first_write_path + ".promotion"))
 	_expect(str(first_write_marker.get("expected_sha256", "")) == first_write_candidate_text.sha256_text(), "first-write intent records the exact expected candidate digest")
 	_expect(str(first_write_marker.get("previous_sha256", "not-empty")) == "", "first-write intent explicitly records that no prior known-good save exists")
+	var first_write_marker_text: String = FileAccess.get_file_as_string(first_write_path + ".promotion")
+	var missing_previous_hash_marker: Dictionary = first_write_marker.duplicate(true)
+	missing_previous_hash_marker.erase("previous_sha256")
+	_expect(_write_test_text(first_write_path + ".promotion", JSON.stringify(missing_previous_hash_marker)), "first-write schema fixture removes the explicit previous-hash field")
+	var missing_previous_hash_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(missing_previous_hash_report.get("ok", false)) and str(missing_previous_hash_report.get("reason", "")) == "promotion_intent_schema_invalid", "missing previous-hash field is rejected instead of being treated as an empty first-write hash")
+	_expect(FileAccess.file_exists(first_write_path + ".restore.tmp"), "invalid first-write intent preserves the retained candidate")
+	_expect(_write_test_text(first_write_path + ".promotion", first_write_marker_text), "first-write schema fixture restores the explicit empty-hash marker")
 	var first_write_mismatched_primary: Dictionary = SaveStoreScript.read_valid_file(
 		first_write_path,
 		Callable(world, "_validate_world_save_payload")
