@@ -22,6 +22,10 @@ func _run() -> void:
 	_expect(player != null, "production SurfaceWorld creates its shared player")
 	_expect(surface_chunks != null, "production SurfaceWorld exposes the surface chunk runtime")
 	_expect(controller != null, "production SurfaceWorld initializes the portal handoff controller")
+	var touch_buttons: Dictionary = world.get("touch_buttons")
+	_expect(touch_buttons.has("return"), "production touch HUD contains a dedicated Backrooms return control")
+	if touch_buttons.has("return"):
+		_expect((touch_buttons["return"] as Button).disabled, "Backrooms return control is disabled while on the surface")
 	if player == null or surface_chunks == null or controller == null:
 		_finish(1)
 		return
@@ -71,6 +75,8 @@ func _run() -> void:
 	_expect(bool(controller.call("is_in_backrooms")), "successful entry activates the Backrooms location session")
 	_expect(str(controller.call("get_state_name")) == "IN_BACKROOMS", "transition manager records the committed Backrooms state")
 	_expect(not surface_chunks.visible, "successful entry hides the surface chunk window")
+	world.call("_refresh_hud")
+	_expect(not (touch_buttons["return"] as Button).disabled, "Backrooms return control becomes available during a visit")
 	var runtime := controller.get("_runtime") as Node3D
 	_expect(runtime != null and runtime.visible, "successful entry activates the production Backrooms maze runtime")
 	if runtime != null:
@@ -128,6 +134,8 @@ func _run() -> void:
 	_expect(not bool(controller.call("is_in_backrooms")), "successful return completes and clears the location session")
 	_expect(str(controller.call("get_state_name")) == "IDLE", "successful return resets the transition manager")
 	_expect(surface_chunks.visible, "successful return re-enables the surface chunk window")
+	world.call("_refresh_hud")
+	_expect((touch_buttons["return"] as Button).disabled, "Backrooms return control disables after returning to the surface")
 	_expect(player.global_position.is_equal_approx(surface_return_position), "successful return restores the exact original surface position")
 	_expect(controller.get("_runtime") == null, "successful return releases the Backrooms runtime")
 	_expect(not bool(controller.call("has_active_portal")), "consumed portal is not recreated after return")
