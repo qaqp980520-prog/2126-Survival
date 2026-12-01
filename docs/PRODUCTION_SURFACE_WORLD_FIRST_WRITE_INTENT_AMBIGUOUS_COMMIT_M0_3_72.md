@@ -60,9 +60,28 @@ Runtime/test HEAD: 1dacc6d1da9a0493145344dbd2952145c0c0ffe5.
 
 Local Godot 4.3 is unavailable in this environment; all runtime validation above was executed by GitHub Actions.
 
-## Documentation-closeout HEAD validation — pending
+## Exact-head validation history
 
-This documentation-only commit changes the PR HEAD and triggers fresh Dedicated Linux/Windows Save Validation and Full Godot 4.3 Compatibility Gate workflows. Do not describe the documentation-closeout HEAD as validated until all new exact-head jobs complete, full logs are audited, and the new merge-ref tree equals the tested HEAD tree.
+Runtime/test HEAD `1dacc6d1da9a0493145344dbd2952145c0c0ffe5` completed:
+
+- Dedicated Production SurfaceWorld Save Validation [Run 46603948547](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46603948547): Linux 10/10 and native Windows 8/8, 651 PASS markers per platform; all 13 M0.3.72 assertions passed on both.
+- Full Godot 4.3 Compatibility Gate [Run 46603948775](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46603948775): 553/553 successful, 0 failed, 0 skipped.
+- Full log: 84,800 lines / 7,762,702 characters / 78,455 PASS markers / 26 Godot warnings plus one inherited Node.js 20 deprecation warning. No actual Script, Parse, Runtime, ERROR, FAIL, or SKIP diagnostics, ObjectDB leak, or Orphan StringName diagnostic.
+- Dedicated Linux log: 981 lines / 98,040 characters / 651 PASS markers. Windows log: 921 lines / 96,773 characters / 651 PASS markers. No actual engine/test diagnostics on either platform.
+- Core SurfaceWorld, underground mining, quick-use, world-seed, all-layer cache, terrain persistence/reload, randomized 4×4 terrain soaks, restore isolation, mineral lifecycle, clean-workspace, and container-shutdown steps all succeeded.
+
+Documentation-closeout HEAD `1696a52443f2fbc595824fef66393e6b3eea433a` also completed its own exact-head workflows:
+
+- Dedicated Production SurfaceWorld Save Validation [Run 46605718823](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46605718823): Linux 10/10 and native Windows 8/8, 651 PASS markers per platform.
+- Full Godot 4.3 Compatibility Gate [Run 46605718838](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46605718838): 553/553 successful, 0 failed, 0 skipped.
+- Full log: 84,800 lines / 7,762,704 characters / 78,455 PASS markers / 26 Godot warnings. Anchored actual Script, Parse, Runtime, ERROR, FAIL, and SKIP diagnostics: 0. ObjectDB leak and Orphan StringName diagnostics: 0.
+- Dedicated Linux log: 981 lines / 98,040 characters / 651 PASS markers. Native Windows log: 921 lines / 96,773 characters / 651 PASS markers. Anchored actual engine/test diagnostics: 0.
+- Merge-ref commit `4e455200ea896bc693bd9b4069c596155270dabd` compares to the tested HEAD with zero changed files; the merge-ref tree matches the tested HEAD tree.
+- Exact-head Full Gate job completed 553/553 steps successfully. Critical steps 205, 211, 237, 261, 305, 310, 315, 431, 441, 545, 547, 548, and 550 all passed.
+
+This evidence update is documentation-only and does not alter runtime or test files. Its follow-up commit will trigger fresh exact-head CI; that follow-up result will be recorded in the PR discussion and Notion closeout without another documentation-only commit, preserving a stable tested HEAD.
+
+Local Godot 4.3 is unavailable in this environment; runtime validation was performed by GitHub Actions.
 
 ## Limitations
 
