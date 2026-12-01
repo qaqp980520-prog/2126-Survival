@@ -1,0 +1,57 @@
+# Production SurfaceWorld First-Write Promotion Intent Ambiguous Commit Recovery — M0.3.72
+
+## Purpose
+
+Close an ambiguous marker-commit outcome in the first-write transaction introduced by M0.3.70 and hardened by M0.3.71.
+
+The intent writer previously treated every non-OK return from the .promotion.tmp to .promotion rename callback as proof that the marker was not committed. If a rename adapter or injected operation performs the rename but then reports an error, write_atomic() can interpret the absent recovery_required field as false and delete the verified .restore.tmp candidate even though a persistent promotion marker is present. That removes the recovery source needed by the marker.
+
+## Runtime change
+
+Target: systems/SurfaceWorldSaveStore.gd, _write_promotion_intent() and the existing write_atomic() failure branch.
+
+- After a non-OK marker rename result, inspect the destination marker path before treating the operation as uncommitted.
+- If the marker file or directory exists, return recovery_required=true, retain the marker path, and report whether a file marker exactly matches the intended marker text.
+- Do not delete the marker or the first-write recovery candidate when a destination marker is present; let the existing recovery barrier validate or reject the marker.
+- If no destination marker exists, clean the uncommitted marker temp and retain the existing M0.3.71 candidate-cleanup behavior.
+
+## Regression coverage
+
+Target: tests/production_surface_world_test.gd.
+
+Adds 11 deterministic assertions for an ambiguous marker commit:
+
+1. A fault-injection callback performs the marker rename successfully and then returns an error.
+2. The write reports promotion_intent_promotion_failed_with_marker_present and recovery_required=true.
+3. The committed marker and verified .restore.tmp candidate remain present; the Primary is not prematurely promoted.
+4. The candidate bytes match the requested first-write envelope exactly.
+5. The marker parses and contains the expected SHA-256 plus the explicit empty previous digest.
+6. Recovery consumes the persistent marker, restores the exact Primary bytes, and removes all first-write sidecars.
+
+This is a deterministic fault-injection test of an ambiguous operation result. It does not claim that the native rename API normally returns an error after a successful rename.
+
+## Files and dependencies
+
+- systems/SurfaceWorldSaveStore.gd
+- tests/production_surface_world_test.gd
+- docs/PRODUCTION_SURFACE_WORLD_FIRST_WRITE_INTENT_AMBIGUOUS_COMMIT_M0_3_72.md
+- Parent PR #487 / M0.3.71, exact HEAD da001cc23f3c441098306e9846b05219b959253c.
+- Godot 4.3 GDScript; existing _write_promotion_intent(), write_atomic(), recover_interrupted_write(), payload validator, and injectable rename_operation: Callable.
+
+No save-envelope schema change, promotion-intent format change, scene import, autoload, Project Settings, or external dependency is required.
+
+## Import and integration
+
+No manual import or scene wiring is required. The existing root-project Godot 4.3 Full Compatibility Gate and Production SurfaceWorld Save Validation execute the regression. The dedicated workflow runs on Linux and native Windows.
+
+## Validation status
+
+Pending exact-head GitHub Actions validation. Local Godot 4.3 is unavailable in this environment; do not claim a local runtime pass. The exact PR HEAD must pass the dedicated Linux 10/10 and native Windows 8/8 jobs, Full Gate 553/553, full-log audit, and merge-ref tree equality before this record is marked complete.
+
+## Limitations
+
+This hardens application-level recovery from an ambiguous marker-commit result. It does not establish OS-level fsync, directory namespace durability, hardware-cache persistence, physical power-loss safety, macOS/iOS/Android behavior, or large-save performance.
+
+## Next step
+
+Run exact-head Linux/Windows and full Godot 4.3 CI, audit complete logs and merge-ref tree, then keep the PR Draft pending parent-first independent review of #452 → #481 → #482 → #483 → #484 → #485 → #486 → #487 → this child. Do not merge main.
