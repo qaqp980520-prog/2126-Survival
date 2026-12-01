@@ -42,7 +42,7 @@ New cases verify:
 8. A committed Primary is recognized after interruption and its stale temp is cleaned.
 9. A malformed intent fails closed, preserves the Primary and marker, and can be retried after the marker is repaired.
 
-The change adds 64 recovery/staging/intent-integrity assertions, 9 sidecar-symlink assertions, and 14 reserved-base-path assertions (87 new assertions total).
+The change adds 69 additional regression assertions across recovery/staging, intent integrity, sidecar symlink, and reserved-base-path cases.
 
 ## Files and Dependencies
 
