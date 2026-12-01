@@ -1,0 +1,113 @@
+extends SceneTree
+
+const WorldScene = preload("res://world/SurfaceWorld.tscn")
+
+var failures: Array[String] = []
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	var world := WorldScene.instantiate() as Node3D
+	_expect(world != null, "production SurfaceWorld scene instantiates")
+	if world == null:
+		_finish(1)
+		return
+	root.add_child(world)
+	await process_frame
+	var player := world.get("player") as CharacterBody3D
+	var surface_chunks := world.get("chunk_controller") as Node3D
+	var controller := world.get("_backrooms_portal_controller") as Node
+	_expect(player != null, "production SurfaceWorld creates its shared player")
+	_expect(surface_chunks != null, "production SurfaceWorld exposes the surface chunk runtime")
+	_expect(controller != null, "production SurfaceWorld initializes the portal handoff controller")
+	if player == null or surface_chunks == null or controller == null:
+		_finish(1)
+		return
+	var surface_return_position: Vector3 = player.global_position
+	_expect(bool(controller.call("debug_spawn_portal")), "debug portal spawns through the production PortalDirector")
+	_expect(bool(controller.call("has_active_portal")), "production portal director retains the active portal")
+	var original_portal_id: int = int(controller.call("get_active_portal_id"))
+	var portal_snapshot: Dictionary = controller.call("serialize_state")
+	_expect(not portal_snapshot.is_empty(), "portal director and inactive location session serialize together")
+	_expect(bool(controller.call("restore_state", portal_snapshot)), "active surface portal state restores atomically")
+	_expect(int(controller.call("get_active_portal_id")) == original_portal_id, "restored portal preserves its one-use identity")
+
+	controller.call("debug_fail_next_build")
+	var rejected_build: Dictionary = controller.call("interact_active_portal")
+	_expect(not bool(rejected_build.get("ok", false)), "failed destination construction is reported as a failed portal interaction")
+	_expect(str(rejected_build.get("reason", "")) == "injected_backrooms_runtime_build_failure", "runtime-build failure reason is preserved")
+	_expect(bool(controller.call("has_active_portal")), "failed destination construction does not consume the portal")
+	_expect(not bool(controller.call("is_in_backrooms")), "failed destination construction leaves the location session inactive")
+	_expect(surface_chunks.visible, "failed destination construction keeps SurfaceWorld visible")
+	_expect(str(controller.call("get_state_name")) == "IDLE", "failed destination construction cancels the prepared transaction")
+
+	var entered: Dictionary = controller.call("interact_active_portal")
+	_expect(bool(entered.get("ok", false)), "production portal enters the prepared Backrooms destination")
+	await process_frame
+	_expect(bool(controller.call("is_in_backrooms")), "successful entry activates the Backrooms location session")
+	_expect(str(controller.call("get_state_name")) == "IN_BACKROOMS", "transition manager records the committed Backrooms state")
+	_expect(not surface_chunks.visible, "successful entry hides the surface chunk window")
+	var runtime := controller.get("_runtime") as Node3D
+	_expect(runtime != null and runtime.visible, "successful entry activates the production Backrooms maze runtime")
+	if runtime != null:
+		_expect(int(runtime.call("get_loaded_cell_count")) == 25, "production Backrooms runtime creates the initial 5-by-5 streamed cell window")
+		_expect(str(runtime.call("get_level_id")) == str(entered.get("destination_level")), "maze runtime uses the committed destination level")
+	_expect(player.global_position.is_equal_approx(Vector3(0.0, 2.0, 0.0)), "player moves to the validated Backrooms entry position")
+
+	var backrooms_save: Dictionary = world.call("serialize_stream_state")
+	_expect(not backrooms_save.is_empty() and backrooms_save.has("backrooms_portal_runtime"), "SurfaceWorld save includes portal director and location session state")
+	var saved_surface_position: Array = backrooms_save.get("player_position", [])
+	_expect(saved_surface_position.size() == 3, "Backrooms save keeps the surface return position in the surface streaming snapshot")
+	if saved_surface_position.size() == 3:
+		_expect(Vector3(float(saved_surface_position[0]), float(saved_surface_position[1]), float(saved_surface_position[2])).is_equal_approx(surface_return_position), "surface chunk snapshot remains anchored at the original return position")
+	var runtime_save: Dictionary = backrooms_save.get("backrooms_portal_runtime", {})
+	var session_save: Dictionary = runtime_save.get("location_session", {})
+	_expect(bool(session_save.get("active", false)), "Backrooms save records an active location session")
+	var backrooms_position_value: Array = session_save.get("backrooms_position", [])
+	_expect(backrooms_position_value.size() == 3, "Backrooms save stores the independent Backrooms player position")
+	var saved_backrooms_position := Vector3.ZERO
+	if backrooms_position_value.size() == 3:
+		saved_backrooms_position = Vector3(float(backrooms_position_value[0]), float(backrooms_position_value[1]), float(backrooms_position_value[2]))
+	player.global_position += Vector3(2.0, 0.0, 0.0)
+	_expect(bool(controller.call("update_player_position")), "Backrooms cell streaming and session position update together")
+	var restored_save: bool = bool(world.call("restore_stream_state", backrooms_save, int(Time.get_unix_time_from_system()) + 1))
+	_expect(restored_save, "SurfaceWorld restores an active Backrooms visit from its combined save")
+	await process_frame
+	_expect(bool(controller.call("is_in_backrooms")), "restoring an active visit keeps the player in Backrooms")
+	_expect(not surface_chunks.visible, "restoring an active visit keeps surface collisions and visuals disabled")
+	_expect(player.global_position.is_equal_approx(saved_backrooms_position), "active visit restore returns the player to the saved Backrooms position")
+	var restored_runtime := controller.get("_runtime") as Node3D
+	_expect(restored_runtime != null and restored_runtime.visible, "active visit restore rebuilds the streamed maze runtime")
+
+	controller.call("debug_fail_next_return")
+	var failed_return: Dictionary = controller.call("return_to_surface")
+	_expect(not bool(failed_return.get("ok", false)), "failed surface restore is reported without completing the session")
+	_expect(bool(controller.call("is_in_backrooms")), "failed surface restore retains the active location session")
+	_expect(not surface_chunks.visible, "failed surface restore re-hides the surface chunk window")
+	_expect(player.global_position.is_equal_approx(saved_backrooms_position), "failed surface restore preserves the Backrooms player position")
+
+	var returned: Dictionary = controller.call("return_to_surface")
+	_expect(bool(returned.get("ok", false)), "retry successfully restores the SurfaceWorld")
+	await process_frame
+	_expect(not bool(controller.call("is_in_backrooms")), "successful return completes and clears the location session")
+	_expect(str(controller.call("get_state_name")) == "IDLE", "successful return resets the transition manager")
+	_expect(surface_chunks.visible, "successful return re-enables the surface chunk window")
+	_expect(player.global_position.is_equal_approx(surface_return_position), "successful return restores the exact original surface position")
+	_expect(controller.get("_runtime") == null, "successful return releases the Backrooms runtime")
+	_expect(not bool(controller.call("has_active_portal")), "consumed portal is not recreated after return")
+	_finish(0 if failures.is_empty() else 1)
+
+func _expect(condition: bool, description: String) -> void:
+	if condition:
+		print("PASS: " + description)
+	else:
+		failures.append(description)
+		push_error("FAIL: " + description)
+
+func _finish(exit_code: int) -> void:
+	if not failures.is_empty():
+		push_error("Production Backrooms portal integration failures: " + "; ".join(failures))
+	else:
+		print("Production SurfaceWorld Backrooms portal integration tests passed.")
+	quit(exit_code)
