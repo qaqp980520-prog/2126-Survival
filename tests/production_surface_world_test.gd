@@ -979,6 +979,15 @@ func _test_durable_save_load(now_unix: int) -> void:
 	)
 	_expect(not bool(legacy_empty_hash_report.get("ok", false)) and str(legacy_empty_hash_report.get("reason", "")) == "promotion_intent_schema_invalid", "legacy version 1 marker rejects an empty previous hash")
 	_expect(_write_test_text(first_write_path + ".promotion", first_write_marker_text), "first-write schema fixture restores version 2 marker")
+	var malformed_version_marker: Dictionary = first_write_marker.duplicate(true)
+	malformed_version_marker["format_version"] = []
+	_expect(_write_test_text(first_write_path + ".promotion", JSON.stringify(malformed_version_marker)), "first-write schema fixture injects a non-numeric marker version")
+	var malformed_version_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(malformed_version_report.get("ok", false)) and str(malformed_version_report.get("reason", "")) == "promotion_intent_schema_invalid", "non-numeric promotion marker version fails closed without coercion")
+	_expect(_write_test_text(first_write_path + ".promotion", first_write_marker_text), "first-write schema fixture restores valid version 2 marker after malformed version rejection")
 	var missing_previous_hash_marker: Dictionary = first_write_marker.duplicate(true)
 	missing_previous_hash_marker.erase("previous_sha256")
 	_expect(_write_test_text(first_write_path + ".promotion", JSON.stringify(missing_previous_hash_marker)), "first-write schema fixture removes the explicit previous-hash field")
