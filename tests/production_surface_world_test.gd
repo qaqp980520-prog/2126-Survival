@@ -957,10 +957,11 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(bool(intent_stage_initial_report.get("ok", false)), "promotion-intent stage fixture creates an initial Primary")
 	var intent_stage_previous_text: String = FileAccess.get_file_as_string(intent_stage_path)
 	var intent_stage_candidate: Dictionary = SaveStoreScript.build_envelope(intent_stage_payload, now_unix + 25)
+	var intent_stage_candidate_text: String = SaveStoreScript.encode_envelope(intent_stage_candidate)
 	_promotion_fail_path = intent_stage_path
 	var intent_stage_failure: Dictionary = SaveStoreScript.write_atomic(
 		intent_stage_path,
-		SaveStoreScript.encode_envelope(intent_stage_candidate),
+		intent_stage_candidate_text,
 		Callable(world, "_validate_world_save_payload"),
 		Callable(self, "_rename_fail_primary_stage")
 	)
