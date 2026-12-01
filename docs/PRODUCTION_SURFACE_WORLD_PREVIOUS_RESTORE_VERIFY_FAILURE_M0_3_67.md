@@ -44,11 +44,11 @@ The existing Previous-restore failure tests were adapted to inject failure at th
 
 ## Import / Integration
 
-No scene import or asset attachment is required. Existing Production SurfaceWorld Save/Load validation and the full Godot 4.3 headless compatibility gate execute the regression.
+No scene import or asset attachment is required. Existing Production SurfaceWorld Save/Load validation executes the regression on Linux and native Windows; the full Godot 4.3 headless compatibility gate also executes the root-project integration suite. The workflow uses a SHA-pinned checkout and verifies the official Godot 4.3 Windows archive before execution.
 
 ## Validation Status
 
-Pending exact-head CI for this PR. Local Godot 4.3 is unavailable; no local runtime test is claimed.
+Pending exact-head CI for this PR after adding the native Windows job. The earlier Linux-only run is not sufficient to close cross-platform validation. Local Godot 4.3 is unavailable; no local runtime test is claimed.
 
 ## Limitations
 
