@@ -34,7 +34,7 @@ This is a deterministic fault-injection test of an ambiguous operation result. I
 
 The same first-write transaction now has a separate regression for a destination obstruction race: the injected rename adapter creates a directory at the `.promotion` destination and returns an error instead of committing the marker file.
 
-The test verifies that:
+The test executes 16 unconditional regression assertions plus one conditional stale-fixture cleanup guard. It verifies that:
 
 - The writer reports an ambiguous marker-present outcome and keeps `recovery_required=true`.
 - The directory is not misreported as a valid marker file.
