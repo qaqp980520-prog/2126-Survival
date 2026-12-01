@@ -10,7 +10,8 @@ M0.3.69 records the exact expected Primary hash and the last known-good Primary/
 
 Target: `systems/SurfaceWorldSaveStore.gd`.
 
-- Write a promotion intent for every write transaction, including first-ever saves.
+- Write a promotion intent format version 2 for every write transaction, including first-ever saves.
+- Continue accepting legacy version 1 markers only when they contain a valid non-empty previous digest; version 1 cannot represent a first-write transaction.
 - Encode `previous_sha256` as an empty string only when no known-good Primary or Backup exists; the expected candidate SHA-256 remains mandatory.
 - For transactions without a known-good previous save, copy the verified candidate to the existing `.restore.tmp` sidecar before committing the intent and before promoting `.tmp`.
 - Verify the retained candidate with the production payload validator and exact raw-text equality.
