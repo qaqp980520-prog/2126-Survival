@@ -218,7 +218,9 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 			"recovery_required": bool(intent_report.get("recovery_required", false)),
 			"promotion_intent_path": str(intent_report.get("path", path + PROMOTION_INTENT_SUFFIX)),
 			"first_write_candidate_path": first_write_candidate_path,
-			"first_write_candidate_cleanup_succeeded": first_write_candidate_cleanup_succeeded
+			"first_write_candidate_cleanup_succeeded": first_write_candidate_cleanup_succeeded,
+			"marker_matches_expected": bool(intent_report.get("marker_matches_expected", false)),
+			"marker_validation": intent_report.get("marker_validation", {})
 		}
 	promotion_intent_path = str(intent_report.get("path", path + PROMOTION_INTENT_SUFFIX))
 	if primary_exists:
@@ -395,7 +397,58 @@ static func _write_promotion_intent(path: String, expected_raw_text: String, pre
 		return {"ok": false, "reason": "promotion_intent_temp_verification_failed"}
 	var rename_error: int = _rename_path(marker_temp_path, marker_path, rename_operation)
 	if rename_error != OK:
-		_remove_file_if_present(marker_temp_path)
+		var marker_present_after_rename_error: bool = FileAccess.file_exists(marker_path) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(marker_path))
+		if marker_present_after_rename_error:
+			var marker_matches_expected: bool = false
+			var marker_validation: Dictionary = {
+				"file_exists": FileAccess.file_exists(marker_path),
+				"parse_error": -1,
+				"is_dictionary": false,
+				"format_id_matches": false,
+				"version_is_integer": false,
+				"version_matches": false,
+				"expected_sha256_matches": false,
+				"previous_sha256_matches": false
+			}
+			if bool(marker_validation.get("file_exists", false)):
+				var marker_parser := JSON.new()
+				var marker_parse_error: int = marker_parser.parse(FileAccess.get_file_as_string(marker_path))
+				marker_validation["parse_error"] = marker_parse_error
+				marker_validation["is_dictionary"] = marker_parser.data is Dictionary
+				if marker_parse_error == OK and marker_parser.data is Dictionary:
+					var marker_data: Dictionary = marker_parser.data
+					var marker_version_value: Variant = marker_data.get("format_version", null)
+					var expected_previous_hash: String = "" if previous_raw_text.is_empty() else previous_raw_text.sha256_text()
+					marker_validation["format_id_matches"] = str(marker_data.get("format_id", "")) == PROMOTION_INTENT_FORMAT_ID
+					marker_validation["version_is_integer"] = _is_integer_value(marker_version_value)
+					marker_validation["version_matches"] = _is_integer_value(marker_version_value) and int(marker_version_value) == PROMOTION_INTENT_FORMAT_VERSION
+					marker_validation["expected_sha256_matches"] = str(marker_data.get("expected_sha256", "")) == expected_raw_text.sha256_text()
+					marker_validation["previous_sha256_matches"] = str(marker_data.get("previous_sha256", "")) == expected_previous_hash
+					marker_matches_expected = (
+						bool(marker_validation.get("format_id_matches", false))
+						and bool(marker_validation.get("version_is_integer", false))
+						and bool(marker_validation.get("version_matches", false))
+						and bool(marker_validation.get("expected_sha256_matches", false))
+						and bool(marker_validation.get("previous_sha256_matches", false))
+					)
+			return {
+				"ok": false,
+				"reason": "promotion_intent_promotion_failed_with_marker_present",
+				"error": rename_error,
+				"recovery_required": true,
+				"path": marker_path,
+				"marker_matches_expected": marker_matches_expected,
+				"marker_validation": marker_validation
+			}
+		if not _remove_file_if_present(marker_temp_path):
+			return {
+				"ok": false,
+				"reason": "promotion_intent_promotion_failed_temp_cleanup_failed",
+				"error": rename_error,
+				"recovery_required": false,
+				"path": marker_path,
+				"temp_path": marker_temp_path
+			}
 		return {"ok": false, "reason": "promotion_intent_promotion_failed", "error": rename_error}
 	if FileAccess.get_file_as_string(marker_path) != marker_text:
 		return {"ok": false, "reason": "promotion_intent_verification_failed", "recovery_required": true, "path": marker_path}

@@ -50,6 +50,8 @@ var _recovery_fail_rollback: bool = false
 var _promotion_recovery_fail_path: String = ""
 var _promotion_recovery_fail_once: bool = false
 var _first_write_intent_fail_path: String = ""
+var _first_write_intent_ambiguous_path: String = ""
+var _first_write_intent_directory_path: String = ""
 var _fail_chunk_coord: Vector2i = Vector2i(999999, 999999)
 
 func _initialize() -> void:
@@ -1084,6 +1086,161 @@ func _test_durable_save_load(now_unix: int) -> void:
 	)
 	_cleanup_save_test_files(first_write_intent_failure_path)
 
+	var first_write_intent_ambiguous_path: String = "user://production_surface_world_first_write_intent_ambiguous_test.json"
+	_cleanup_save_test_files(first_write_intent_ambiguous_path)
+	var first_write_intent_ambiguous_text: String = SaveStoreScript.encode_envelope(
+		SaveStoreScript.build_envelope(world.call("serialize_stream_state"), now_unix + 39)
+	)
+	_first_write_intent_ambiguous_path = first_write_intent_ambiguous_path
+	var first_write_intent_ambiguous_report: Dictionary = SaveStoreScript.write_atomic(
+		first_write_intent_ambiguous_path,
+		first_write_intent_ambiguous_text,
+		Callable(world, "_validate_world_save_payload"),
+		Callable(self, "_rename_first_write_intent_then_report_failure")
+	)
+	_first_write_intent_ambiguous_path = ""
+	_expect(
+		not bool(first_write_intent_ambiguous_report.get("ok", false))
+		and str(first_write_intent_ambiguous_report.get("reason", "")) == "promotion_intent_promotion_failed_with_marker_present",
+		"first-write intent rename reports failure when the committed marker is already present"
+	)
+	_expect(bool(first_write_intent_ambiguous_report.get("recovery_required", false)), "ambiguous first-write intent outcome preserves the recovery barrier")
+	_expect(FileAccess.file_exists(first_write_intent_ambiguous_path + ".promotion"), "ambiguous first-write outcome retains the committed promotion marker")
+	_expect(FileAccess.file_exists(first_write_intent_ambiguous_path + ".restore.tmp"), "ambiguous first-write outcome retains its verified recovery candidate")
+	_expect(
+		FileAccess.get_file_as_string(first_write_intent_ambiguous_path + ".restore.tmp") == first_write_intent_ambiguous_text,
+		"ambiguous first-write outcome preserves the candidate envelope byte-for-byte"
+	)
+	_expect(not FileAccess.file_exists(first_write_intent_ambiguous_path), "ambiguous intent commit does not promote Primary before recovery")
+	_expect(not FileAccess.file_exists(first_write_intent_ambiguous_path + ".tmp"), "ambiguous intent failure removes only the ordinary write temp")
+	var first_write_intent_marker_parser := JSON.new()
+	var first_write_intent_marker_parse_error: int = first_write_intent_marker_parser.parse(
+		FileAccess.get_file_as_string(first_write_intent_ambiguous_path + ".promotion")
+	)
+	_expect(
+		first_write_intent_marker_parse_error == OK and first_write_intent_marker_parser.data is Dictionary,
+		"ambiguous intent commit leaves a parseable persistent marker"
+	)
+	var first_write_intent_marker_data: Dictionary = first_write_intent_marker_parser.data if first_write_intent_marker_parser.data is Dictionary else {}
+	_expect(
+		bool(first_write_intent_ambiguous_report.get("marker_matches_expected", false)),
+		"ambiguous intent report confirms the committed marker matches the intended marker fields: " + str(first_write_intent_ambiguous_report.get("marker_validation", {}))
+	)
+	_expect(
+		str(first_write_intent_marker_data.get("expected_sha256", "")) == first_write_intent_ambiguous_text.sha256_text()
+		and str(first_write_intent_marker_data.get("previous_sha256", "")) == "",
+		"ambiguous first-write marker retains the expected digest and explicit empty previous digest"
+	)
+	var first_write_intent_ambiguous_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_intent_ambiguous_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(
+		bool(first_write_intent_ambiguous_recovery.get("ok", false))
+		and str(first_write_intent_ambiguous_recovery.get("phase", "")) == "first_write_candidate_restored_after_failed_promotion",
+		"recovery consumes the committed intent and restores the verified first-write candidate"
+	)
+	_expect(
+		FileAccess.get_file_as_string(first_write_intent_ambiguous_path) == first_write_intent_ambiguous_text,
+		"ambiguous first-write recovery restores the exact requested Primary bytes"
+	)
+	_expect(
+		not FileAccess.file_exists(first_write_intent_ambiguous_path + ".restore.tmp")
+		and not FileAccess.file_exists(first_write_intent_ambiguous_path + ".promotion")
+		and not FileAccess.file_exists(first_write_intent_ambiguous_path + ".promotion.tmp")
+		and not FileAccess.file_exists(first_write_intent_ambiguous_path + ".tmp"),
+		"successful ambiguous-outcome recovery cleans all first-write sidecars"
+	)
+	_cleanup_save_test_files(first_write_intent_ambiguous_path)
+
+	var first_write_intent_directory_path: String = "user://production_surface_world_first_write_intent_directory_test.json"
+	var first_write_intent_directory_absolute: String = ProjectSettings.globalize_path(first_write_intent_directory_path + ".promotion")
+	if DirAccess.dir_exists_absolute(first_write_intent_directory_absolute):
+		_expect(DirAccess.remove_absolute(first_write_intent_directory_absolute) == OK, "marker-directory fixture removes a stale empty obstruction before setup")
+	_cleanup_save_test_files(first_write_intent_directory_path)
+	var first_write_intent_directory_text: String = SaveStoreScript.encode_envelope(
+		SaveStoreScript.build_envelope(world.call("serialize_stream_state"), now_unix + 40)
+	)
+	_first_write_intent_directory_path = first_write_intent_directory_path
+	var first_write_intent_directory_report: Dictionary = SaveStoreScript.write_atomic(
+		first_write_intent_directory_path,
+		first_write_intent_directory_text,
+		Callable(world, "_validate_world_save_payload"),
+		Callable(self, "_rename_first_write_intent_create_directory_then_fail")
+	)
+	_first_write_intent_directory_path = ""
+	_expect(
+		not bool(first_write_intent_directory_report.get("ok", false))
+		and str(first_write_intent_directory_report.get("reason", "")) == "promotion_intent_promotion_failed_with_marker_present",
+		"first-write intent reports an obstructing destination directory as an ambiguous marker outcome"
+	)
+	_expect(bool(first_write_intent_directory_report.get("recovery_required", false)), "marker-directory obstruction keeps the recovery barrier active")
+	_expect(DirAccess.dir_exists_absolute(first_write_intent_directory_absolute), "ambiguous marker destination directory remains present for diagnosis")
+	_expect(
+		not bool(first_write_intent_directory_report.get("marker_validation", {}).get("file_exists", true))
+		and not bool(first_write_intent_directory_report.get("marker_matches_expected", true)),
+		"directory obstruction is not misreported as a valid marker file"
+	)
+	_expect(FileAccess.file_exists(first_write_intent_directory_path + ".promotion.tmp"), "ambiguous directory obstruction retains the uncommitted marker temp")
+	_expect(FileAccess.file_exists(first_write_intent_directory_path + ".restore.tmp"), "ambiguous directory obstruction retains the verified first-write candidate")
+	_expect(
+		FileAccess.get_file_as_string(first_write_intent_directory_path + ".restore.tmp") == first_write_intent_directory_text,
+		"ambiguous directory obstruction preserves the candidate envelope byte-for-byte"
+	)
+	_expect(
+		not FileAccess.file_exists(first_write_intent_directory_path)
+		and not FileAccess.file_exists(first_write_intent_directory_path + ".tmp"),
+		"ambiguous directory obstruction does not promote Primary or retain the ordinary write temp"
+	)
+	var first_write_intent_directory_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_intent_directory_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(
+		not bool(first_write_intent_directory_recovery.get("ok", false))
+		and str(first_write_intent_directory_recovery.get("reason", "")) == "promotion_intent_path_is_directory"
+		and bool(first_write_intent_directory_recovery.get("recovery_required", false)),
+		"recovery fails closed while the promotion-intent destination is a directory"
+	)
+	_expect(
+		DirAccess.dir_exists_absolute(first_write_intent_directory_absolute)
+		and FileAccess.file_exists(first_write_intent_directory_path + ".restore.tmp"),
+		"blocked directory recovery preserves both the obstruction and verified candidate"
+	)
+	_expect(DirAccess.remove_absolute(first_write_intent_directory_absolute) == OK, "fixture removes the injected empty marker directory before retry")
+	var first_write_intent_directory_no_transaction: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_intent_directory_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(
+		bool(first_write_intent_directory_no_transaction.get("ok", false))
+		and str(first_write_intent_directory_no_transaction.get("phase", "")) == "no_interrupted_write",
+		"removing the obstruction resolves the marker barrier without inventing a committed transaction"
+	)
+	_expect(
+		FileAccess.file_exists(first_write_intent_directory_path + ".restore.tmp")
+		and not FileAccess.file_exists(first_write_intent_directory_path + ".promotion.tmp"),
+		"orphan candidate remains available until the next write transaction performs stale-sidecar cleanup"
+	)
+	var first_write_intent_directory_retry: Dictionary = SaveStoreScript.write_atomic(
+		first_write_intent_directory_path,
+		first_write_intent_directory_text,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(first_write_intent_directory_retry.get("ok", false)), "first-write save succeeds after the marker-directory obstruction is removed")
+	_expect(
+		FileAccess.get_file_as_string(first_write_intent_directory_path) == first_write_intent_directory_text,
+		"post-obstruction retry persists the exact requested Primary bytes"
+	)
+	_expect(
+		not FileAccess.file_exists(first_write_intent_directory_path + ".restore.tmp")
+		and not FileAccess.file_exists(first_write_intent_directory_path + ".promotion")
+		and not FileAccess.file_exists(first_write_intent_directory_path + ".promotion.tmp")
+		and not FileAccess.file_exists(first_write_intent_directory_path + ".tmp"),
+		"post-obstruction retry removes all first-write recovery sidecars after Primary verification"
+	)
+	_cleanup_save_test_files(first_write_intent_directory_path)
+
 	var first_write_success_path: String = "user://production_surface_world_first_write_success_cleanup_test.json"
 	_cleanup_save_test_files(first_write_success_path)
 	var first_write_success_envelope: Dictionary = SaveStoreScript.build_envelope(
@@ -1699,6 +1856,26 @@ func _rename_fail_first_write_candidate_restore(source_absolute: String, destina
 func _rename_fail_first_write_intent_commit(source_absolute: String, destination_absolute: String) -> int:
 	var primary_absolute: String = ProjectSettings.globalize_path(_first_write_intent_fail_path)
 	if source_absolute == primary_absolute + ".promotion.tmp" and destination_absolute == primary_absolute + ".promotion":
+		return ERR_CANT_CREATE
+	return DirAccess.rename_absolute(source_absolute, destination_absolute)
+
+
+func _rename_first_write_intent_then_report_failure(source_absolute: String, destination_absolute: String) -> int:
+	var primary_absolute: String = ProjectSettings.globalize_path(_first_write_intent_ambiguous_path)
+	if source_absolute == primary_absolute + ".promotion.tmp" and destination_absolute == primary_absolute + ".promotion":
+		var rename_error: int = DirAccess.rename_absolute(source_absolute, destination_absolute)
+		if rename_error != OK:
+			return rename_error
+		return ERR_CANT_CREATE
+	return DirAccess.rename_absolute(source_absolute, destination_absolute)
+
+
+func _rename_first_write_intent_create_directory_then_fail(source_absolute: String, destination_absolute: String) -> int:
+	var primary_absolute: String = ProjectSettings.globalize_path(_first_write_intent_directory_path)
+	if source_absolute == primary_absolute + ".promotion.tmp" and destination_absolute == primary_absolute + ".promotion":
+		var directory_error: int = DirAccess.make_dir_absolute(destination_absolute)
+		if directory_error != OK:
+			return directory_error
 		return ERR_CANT_CREATE
 	return DirAccess.rename_absolute(source_absolute, destination_absolute)
 
