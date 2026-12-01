@@ -47,6 +47,8 @@ var failures: Array[String] = []
 var world: Node3D
 var _promotion_fail_path: String = ""
 var _recovery_fail_rollback: bool = false
+var _promotion_recovery_fail_path: String = ""
+var _promotion_recovery_fail_once: bool = false
 var _fail_chunk_coord: Vector2i = Vector2i(999999, 999999)
 
 func _initialize() -> void:
@@ -945,6 +947,114 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(bool(valid_mismatch_recovered_backup.get("ok", false)) and str(valid_mismatch_recovered_backup.get("raw_text", "")) == valid_mismatch_previous_text, "intent recovery preserves the known-good Backup byte-for-byte")
 	_cleanup_save_test_files(valid_mismatch_path)
 
+	var first_write_path: String = "user://production_surface_world_first_write_promotion_intent_test.json"
+	_cleanup_save_test_files(first_write_path)
+	var first_write_payload: Dictionary = world.call("serialize_stream_state")
+	var first_write_envelope: Dictionary = SaveStoreScript.build_envelope(first_write_payload, now_unix + 36)
+	var first_write_candidate_text: String = SaveStoreScript.encode_envelope(first_write_envelope)
+	_expect(not FileAccess.file_exists(first_write_path) and not FileAccess.file_exists(first_write_path + ".bak") and not FileAccess.file_exists(first_write_path + ".previous"), "first-write fixture begins without a prior Primary, Backup, or Previous")
+	_promotion_fail_path = first_write_path
+	var first_write_failure: Dictionary = SaveStoreScript.write_atomic(
+		first_write_path,
+		first_write_candidate_text,
+		Callable(world, "_validate_world_save_payload"),
+		Callable(self, "_rename_new_primary_then_change_saved_at")
+	)
+	_promotion_fail_path = ""
+	_expect(not bool(first_write_failure.get("ok", false)) and bool(first_write_failure.get("recovery_required", false)), "first-ever save detects a valid-but-different post-promotion Primary")
+	_expect(FileAccess.file_exists(first_write_path + ".promotion"), "first-ever save persists an intent even without a known-good Previous")
+	_expect(FileAccess.file_exists(first_write_path + ".restore.tmp"), "first-ever save retains an exact candidate copy for recovery")
+	_expect(FileAccess.get_file_as_string(first_write_path + ".restore.tmp") == first_write_candidate_text, "first-write candidate copy preserves the exact verified envelope bytes")
+	var first_write_marker: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(first_write_path + ".promotion"))
+	_expect(str(first_write_marker.get("expected_sha256", "")) == first_write_candidate_text.sha256_text(), "first-write intent records the exact expected candidate digest")
+	_expect(str(first_write_marker.get("previous_sha256", "not-empty")) == "", "first-write intent explicitly records that no prior known-good save exists")
+	_expect(int(first_write_marker.get("format_version", 0)) == 2, "first-write intent uses promotion marker format version 2")
+	var first_write_marker_text: String = FileAccess.get_file_as_string(first_write_path + ".promotion")
+	var legacy_empty_hash_marker: Dictionary = first_write_marker.duplicate(true)
+	legacy_empty_hash_marker["format_version"] = 1
+	_expect(_write_test_text(first_write_path + ".promotion", JSON.stringify(legacy_empty_hash_marker)), "legacy schema fixture writes version 1 with an empty previous hash")
+	var legacy_empty_hash_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(legacy_empty_hash_report.get("ok", false)) and str(legacy_empty_hash_report.get("reason", "")) == "promotion_intent_schema_invalid", "legacy version 1 marker rejects an empty previous hash")
+	_expect(_write_test_text(first_write_path + ".promotion", first_write_marker_text), "first-write schema fixture restores version 2 marker")
+	var malformed_version_marker: Dictionary = first_write_marker.duplicate(true)
+	malformed_version_marker["format_version"] = []
+	_expect(_write_test_text(first_write_path + ".promotion", JSON.stringify(malformed_version_marker)), "first-write schema fixture injects a non-numeric marker version")
+	var malformed_version_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(malformed_version_report.get("ok", false)) and str(malformed_version_report.get("reason", "")) == "promotion_intent_schema_invalid", "non-numeric promotion marker version fails closed without coercion")
+	_expect(_write_test_text(first_write_path + ".promotion", first_write_marker_text), "first-write schema fixture restores valid version 2 marker after malformed version rejection")
+	var missing_previous_hash_marker: Dictionary = first_write_marker.duplicate(true)
+	missing_previous_hash_marker.erase("previous_sha256")
+	_expect(_write_test_text(first_write_path + ".promotion", JSON.stringify(missing_previous_hash_marker)), "first-write schema fixture removes the explicit previous-hash field")
+	var missing_previous_hash_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(missing_previous_hash_report.get("ok", false)) and str(missing_previous_hash_report.get("reason", "")) == "promotion_intent_schema_invalid", "missing previous-hash field is rejected instead of being treated as an empty first-write hash")
+	_expect(FileAccess.file_exists(first_write_path + ".restore.tmp"), "invalid first-write intent preserves the retained candidate")
+	_expect(_write_test_text(first_write_path + ".promotion", first_write_marker_text), "first-write schema fixture restores the explicit empty-hash marker")
+	_expect(_write_test_text(first_write_path + ".restore.tmp", first_write_candidate_text + " "), "first-write candidate fixture injects a hash-mismatched but parseable candidate")
+	var mismatched_candidate_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(mismatched_candidate_report.get("ok", false)) and str(mismatched_candidate_report.get("reason", "")) == "first_write_candidate_unverified", "hash-mismatched first-write candidate fails closed")
+	_expect(FileAccess.file_exists(first_write_path + ".promotion") and FileAccess.file_exists(first_write_path + ".restore.tmp"), "mismatched candidate rejection preserves the marker and candidate for diagnosis")
+	_expect(_write_test_text(first_write_path + ".restore.tmp", first_write_candidate_text), "first-write candidate fixture restores the exact candidate bytes")
+	_expect(DirAccess.remove_absolute(ProjectSettings.globalize_path(first_write_path + ".restore.tmp")) == OK, "first-write candidate fixture removes the retained candidate")
+	var missing_candidate_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(missing_candidate_report.get("ok", false)) and str(missing_candidate_report.get("reason", "")) == "first_write_candidate_missing", "missing first-write candidate fails closed")
+	_expect(FileAccess.file_exists(first_write_path + ".promotion"), "missing candidate rejection preserves the promotion intent")
+	_expect(_write_test_text(first_write_path + ".restore.tmp", first_write_candidate_text), "first-write candidate fixture restores the missing candidate for retry")
+	var first_write_mismatched_primary: Dictionary = SaveStoreScript.read_valid_file(
+		first_write_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(first_write_mismatched_primary.get("ok", false)) and str(first_write_mismatched_primary.get("raw_text", "")) != first_write_candidate_text, "first-write fault fixture remains validator-valid but differs from the expected candidate")
+	_promotion_recovery_fail_path = first_write_path
+	_promotion_recovery_fail_once = true
+	var first_write_failed_retry: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_path,
+		Callable(world, "_validate_world_save_payload"),
+		Callable(self, "_rename_fail_first_write_candidate_restore")
+	)
+	_expect(not bool(first_write_failed_retry.get("ok", false)) and bool(first_write_failed_retry.get("recovery_required", false)), "first-write candidate restore failure remains behind the recovery barrier")
+	_expect(FileAccess.file_exists(first_write_path + ".promotion") and FileAccess.file_exists(first_write_path + ".restore.tmp"), "failed first-write recovery preserves both intent and candidate for retry")
+	_expect(FileAccess.get_file_as_string(first_write_path + ".restore.tmp") == first_write_candidate_text, "failed first-write recovery leaves the exact candidate bytes untouched")
+	_promotion_recovery_fail_path = ""
+	var first_write_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(first_write_recovery.get("ok", false)) and str(first_write_recovery.get("phase", "")) == "first_write_candidate_restored_after_failed_promotion", "first-write recovery restores the retained candidate after a transient rename failure")
+	_expect(FileAccess.get_file_as_string(first_write_path) == first_write_candidate_text, "first-write recovery restores the exact originally verified envelope")
+	_expect(not FileAccess.file_exists(first_write_path + ".restore.tmp") and not FileAccess.file_exists(first_write_path + ".promotion"), "successful first-write recovery removes candidate and intent only after Primary verification")
+	_cleanup_save_test_files(first_write_path)
+
+	var first_write_success_path: String = "user://production_surface_world_first_write_success_cleanup_test.json"
+	_cleanup_save_test_files(first_write_success_path)
+	var first_write_success_envelope: Dictionary = SaveStoreScript.build_envelope(
+		world.call("serialize_stream_state"),
+		now_unix + 37
+	)
+	var first_write_success: Dictionary = SaveStoreScript.write_atomic(
+		first_write_success_path,
+		SaveStoreScript.encode_envelope(first_write_success_envelope),
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(first_write_success.get("ok", false)), "normal first-ever save succeeds with a verified promotion intent")
+	_expect(not FileAccess.file_exists(first_write_success_path + ".restore.tmp"), "normal first-ever save removes its temporary recovery candidate")
+	_expect(not FileAccess.file_exists(first_write_success_path + ".promotion"), "normal first-ever save removes its resolved promotion intent")
+	_cleanup_save_test_files(first_write_success_path)
+
 	var intent_stage_path: String = "user://production_surface_world_promotion_intent_stage_test.json"
 	_cleanup_save_test_files(intent_stage_path)
 	var intent_stage_payload: Dictionary = world.call("serialize_stream_state")
@@ -970,6 +1080,10 @@ func _test_durable_save_load(now_unix: int) -> void:
 	var intent_stage_marker: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(intent_stage_path + ".promotion"))
 	_expect(str(intent_stage_marker.get("expected_sha256", "")).length() == 64 and str(intent_stage_marker.get("previous_sha256", "")).length() == 64, "promotion intent records both expected and previous SHA-256 digests")
 	_expect(str(intent_stage_marker.get("expected_sha256", "")) == intent_stage_candidate_text.sha256_text() and str(intent_stage_marker.get("previous_sha256", "")) == intent_stage_previous_text.sha256_text(), "promotion intent hashes the exact expected and previous serialized envelopes")
+	_expect(int(intent_stage_marker.get("format_version", 0)) == 2, "new promotion intents use format version 2")
+	var legacy_intent_stage_marker: Dictionary = intent_stage_marker.duplicate(true)
+	legacy_intent_stage_marker["format_version"] = 1
+	_expect(_write_test_text(intent_stage_path + ".promotion", JSON.stringify(legacy_intent_stage_marker)), "legacy compatibility fixture writes a version 1 marker with a previous digest")
 	_expect(FileAccess.get_file_as_string(intent_stage_path) == intent_stage_previous_text, "failed staging leaves the original Primary untouched")
 	_expect(_write_test_text(intent_stage_path + ".tmp", "uncommitted candidate temp"), "simulate a stale write temp left by interruption before staging")
 	_promotion_fail_path = ""
@@ -1525,6 +1639,14 @@ func _cleanup_save_test_files(path: String) -> void:
 func _rename_fail_primary_and_rollback(source_absolute: String, destination_absolute: String) -> int:
 	var primary_absolute: String = ProjectSettings.globalize_path(_promotion_fail_path)
 	if destination_absolute == primary_absolute and (source_absolute.ends_with(".tmp") or source_absolute.ends_with(".previous")):
+		return ERR_CANT_CREATE
+	return DirAccess.rename_absolute(source_absolute, destination_absolute)
+
+
+func _rename_fail_first_write_candidate_restore(source_absolute: String, destination_absolute: String) -> int:
+	var primary_absolute: String = ProjectSettings.globalize_path(_promotion_recovery_fail_path)
+	if _promotion_recovery_fail_once and source_absolute == primary_absolute + ".tmp" and destination_absolute == primary_absolute:
+		_promotion_recovery_fail_once = false
 		return ERR_CANT_CREATE
 	return DirAccess.rename_absolute(source_absolute, destination_absolute)
 
