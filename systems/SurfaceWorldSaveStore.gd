@@ -397,7 +397,20 @@ static func _write_promotion_intent(path: String, expected_raw_text: String, pre
 	if rename_error != OK:
 		var marker_present_after_rename_error: bool = FileAccess.file_exists(marker_path) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(marker_path))
 		if marker_present_after_rename_error:
-			var marker_matches_expected: bool = FileAccess.file_exists(marker_path) and FileAccess.get_file_as_string(marker_path) == marker_text
+			var marker_matches_expected: bool = false
+			if FileAccess.file_exists(marker_path):
+				var marker_parser := JSON.new()
+				if marker_parser.parse(FileAccess.get_file_as_string(marker_path)) == OK and marker_parser.data is Dictionary:
+					var marker_data: Dictionary = marker_parser.data
+					var marker_version_value: Variant = marker_data.get("format_version", null)
+					var expected_previous_hash: String = "" if previous_raw_text.is_empty() else previous_raw_text.sha256_text()
+					marker_matches_expected = (
+						str(marker_data.get("format_id", "")) == PROMOTION_INTENT_FORMAT_ID
+						and _is_integer_value(marker_version_value)
+						and int(marker_version_value) == PROMOTION_INTENT_FORMAT_VERSION
+						and str(marker_data.get("expected_sha256", "")) == expected_raw_text.sha256_text()
+						and str(marker_data.get("previous_sha256", "")) == expected_previous_hash
+					)
 			return {
 				"ok": false,
 				"reason": "promotion_intent_promotion_failed_with_marker_present",
