@@ -11,7 +11,7 @@ The intent writer previously treated every non-OK return from the .promotion.tmp
 Target: systems/SurfaceWorldSaveStore.gd, _write_promotion_intent() and the existing write_atomic() failure branch.
 
 - After a non-OK marker rename result, inspect the destination marker path before treating the operation as uncommitted.
-- If the marker file or directory exists, return recovery_required=true, retain the marker path, and report whether a file marker exactly matches the intended marker text.
+- If the marker file or directory exists, return recovery_required=true, retain the marker path, and report whether a file marker parses and matches the expected format ID, version, and SHA-256 fields.
 - Do not delete the marker or the first-write recovery candidate when a destination marker is present; let the existing recovery barrier validate or reject the marker.
 - If no destination marker exists, clean the uncommitted marker temp and retain the existing M0.3.71 candidate-cleanup behavior.
 
