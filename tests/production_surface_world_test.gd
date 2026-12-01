@@ -49,6 +49,7 @@ var _promotion_fail_path: String = ""
 var _recovery_fail_rollback: bool = false
 var _promotion_recovery_fail_path: String = ""
 var _promotion_recovery_fail_once: bool = false
+var _first_write_intent_fail_path: String = ""
 var _fail_chunk_coord: Vector2i = Vector2i(999999, 999999)
 
 func _initialize() -> void:
@@ -1039,6 +1040,50 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(not FileAccess.file_exists(first_write_path + ".restore.tmp") and not FileAccess.file_exists(first_write_path + ".promotion"), "successful first-write recovery removes candidate and intent only after Primary verification")
 	_cleanup_save_test_files(first_write_path)
 
+	var first_write_intent_failure_path: String = "user://production_surface_world_first_write_intent_failure_test.json"
+	_cleanup_save_test_files(first_write_intent_failure_path)
+	var first_write_intent_failure_text: String = SaveStoreScript.encode_envelope(
+		SaveStoreScript.build_envelope(world.call("serialize_stream_state"), now_unix + 38)
+	)
+	_first_write_intent_fail_path = first_write_intent_failure_path
+	var first_write_intent_failure: Dictionary = SaveStoreScript.write_atomic(
+		first_write_intent_failure_path,
+		first_write_intent_failure_text,
+		Callable(world, "_validate_world_save_payload"),
+		Callable(self, "_rename_fail_first_write_intent_commit")
+	)
+	_first_write_intent_fail_path = ""
+	_expect(
+		not bool(first_write_intent_failure.get("ok", false))
+		and str(first_write_intent_failure.get("reason", "")) == "promotion_intent_promotion_failed",
+		"first-write intent commit failure is reported before Primary promotion"
+	)
+	_expect(not bool(first_write_intent_failure.get("recovery_required", false)), "uncommitted first-write intent failure does not claim a committed recovery transaction")
+	_expect(bool(first_write_intent_failure.get("first_write_candidate_cleanup_succeeded", false)), "uncommitted first-write failure confirms candidate cleanup")
+	_expect(not FileAccess.file_exists(first_write_intent_failure_path), "failed first-write intent commit leaves no Primary")
+	_expect(not FileAccess.file_exists(first_write_intent_failure_path + ".promotion"), "failed first-write intent commit leaves no committed marker")
+	_expect(not FileAccess.file_exists(first_write_intent_failure_path + ".promotion.tmp"), "failed first-write intent commit removes its marker temp")
+	_expect(not FileAccess.file_exists(first_write_intent_failure_path + ".restore.tmp"), "failed first-write intent commit removes the uncommitted recovery candidate")
+	var first_write_no_transaction: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_intent_failure_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(first_write_no_transaction.get("ok", false)) and str(first_write_no_transaction.get("phase", "")) == "no_interrupted_write", "recovery does not invent a transaction after intent commit failed")
+	var first_write_intent_retry: Dictionary = SaveStoreScript.write_atomic(
+		first_write_intent_failure_path,
+		first_write_intent_failure_text,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(first_write_intent_retry.get("ok", false)), "a later first-write save succeeds after transient intent commit failure")
+	_expect(FileAccess.get_file_as_string(first_write_intent_failure_path) == first_write_intent_failure_text, "retry persists the exact originally requested first-write envelope")
+	_expect(
+		not FileAccess.file_exists(first_write_intent_failure_path + ".restore.tmp")
+		and not FileAccess.file_exists(first_write_intent_failure_path + ".promotion")
+		and not FileAccess.file_exists(first_write_intent_failure_path + ".promotion.tmp"),
+		"successful retry leaves no first-write recovery sidecars"
+	)
+	_cleanup_save_test_files(first_write_intent_failure_path)
+
 	var first_write_success_path: String = "user://production_surface_world_first_write_success_cleanup_test.json"
 	_cleanup_save_test_files(first_write_success_path)
 	var first_write_success_envelope: Dictionary = SaveStoreScript.build_envelope(
@@ -1647,6 +1692,13 @@ func _rename_fail_first_write_candidate_restore(source_absolute: String, destina
 	var primary_absolute: String = ProjectSettings.globalize_path(_promotion_recovery_fail_path)
 	if _promotion_recovery_fail_once and source_absolute == primary_absolute + ".tmp" and destination_absolute == primary_absolute:
 		_promotion_recovery_fail_once = false
+		return ERR_CANT_CREATE
+	return DirAccess.rename_absolute(source_absolute, destination_absolute)
+
+
+func _rename_fail_first_write_intent_commit(source_absolute: String, destination_absolute: String) -> int:
+	var primary_absolute: String = ProjectSettings.globalize_path(_first_write_intent_fail_path)
+	if source_absolute == primary_absolute + ".promotion.tmp" and destination_absolute == primary_absolute + ".promotion":
 		return ERR_CANT_CREATE
 	return DirAccess.rename_absolute(source_absolute, destination_absolute)
 
