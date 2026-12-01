@@ -398,18 +398,36 @@ static func _write_promotion_intent(path: String, expected_raw_text: String, pre
 		var marker_present_after_rename_error: bool = FileAccess.file_exists(marker_path) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(marker_path))
 		if marker_present_after_rename_error:
 			var marker_matches_expected: bool = false
-			if FileAccess.file_exists(marker_path):
+			var marker_validation: Dictionary = {
+				"file_exists": FileAccess.file_exists(marker_path),
+				"parse_error": -1,
+				"is_dictionary": false,
+				"format_id_matches": false,
+				"version_is_integer": false,
+				"version_matches": false,
+				"expected_sha256_matches": false,
+				"previous_sha256_matches": false
+			}
+			if bool(marker_validation.get("file_exists", false)):
 				var marker_parser := JSON.new()
-				if marker_parser.parse(FileAccess.get_file_as_string(marker_path)) == OK and marker_parser.data is Dictionary:
+				var marker_parse_error: int = marker_parser.parse(FileAccess.get_file_as_string(marker_path))
+				marker_validation["parse_error"] = marker_parse_error
+				marker_validation["is_dictionary"] = marker_parser.data is Dictionary
+				if marker_parse_error == OK and marker_parser.data is Dictionary:
 					var marker_data: Dictionary = marker_parser.data
 					var marker_version_value: Variant = marker_data.get("format_version", null)
 					var expected_previous_hash: String = "" if previous_raw_text.is_empty() else previous_raw_text.sha256_text()
+					marker_validation["format_id_matches"] = str(marker_data.get("format_id", "")) == PROMOTION_INTENT_FORMAT_ID
+					marker_validation["version_is_integer"] = _is_integer_value(marker_version_value)
+					marker_validation["version_matches"] = _is_integer_value(marker_version_value) and int(marker_version_value) == PROMOTION_INTENT_FORMAT_VERSION
+					marker_validation["expected_sha256_matches"] = str(marker_data.get("expected_sha256", "")) == expected_raw_text.sha256_text()
+					marker_validation["previous_sha256_matches"] = str(marker_data.get("previous_sha256", "")) == expected_previous_hash
 					marker_matches_expected = (
-						str(marker_data.get("format_id", "")) == PROMOTION_INTENT_FORMAT_ID
-						and _is_integer_value(marker_version_value)
-						and int(marker_version_value) == PROMOTION_INTENT_FORMAT_VERSION
-						and str(marker_data.get("expected_sha256", "")) == expected_raw_text.sha256_text()
-						and str(marker_data.get("previous_sha256", "")) == expected_previous_hash
+						bool(marker_validation.get("format_id_matches", false))
+						and bool(marker_validation.get("version_is_integer", false))
+						and bool(marker_validation.get("version_matches", false))
+						and bool(marker_validation.get("expected_sha256_matches", false))
+						and bool(marker_validation.get("previous_sha256_matches", false))
 					)
 			return {
 				"ok": false,
@@ -417,7 +435,8 @@ static func _write_promotion_intent(path: String, expected_raw_text: String, pre
 				"error": rename_error,
 				"recovery_required": true,
 				"path": marker_path,
-				"marker_matches_expected": marker_matches_expected
+				"marker_matches_expected": marker_matches_expected,
+				"marker_validation": marker_validation
 			}
 		if not _remove_file_if_present(marker_temp_path):
 			return {
