@@ -38,8 +38,10 @@ New cases verify:
 5. Retry resolves that pre-promotion intent without changing the original Primary.
 6. `.promotion` and `.promotion.tmp` symlink sidecars are rejected by readers and writers without modifying their targets.
 7. Both new sidecars are rejected as save-family base paths and removed by test cleanup.
+8. A committed Primary is recognized after interruption and its stale temp is cleaned.
+9. A malformed intent fails closed, preserves the Primary and marker, and can be retried after the marker is repaired.
 
-The change adds 24 recovery/staging assertions, 9 sidecar-symlink assertions, and 14 reserved-base-path assertions (47 new assertions total).
+The change adds 44 recovery/staging/intent-integrity assertions, 9 sidecar-symlink assertions, and 14 reserved-base-path assertions (67 new assertions total).
 
 ## Files and Dependencies
 
