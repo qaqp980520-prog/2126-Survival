@@ -40,7 +40,7 @@ func configure(candidate_level: String, candidate_seed: int, spawn_position: Vec
 func update_player_position(world_position: Vector3, force: bool = false) -> bool:
 	if not _configured or not _is_finite_vector3(world_position):
 		return false
-	var center := _maze_cell_for_position(world_position)
+	var center := _maze_cell_for_position(to_local(world_position))
 	var needed: Dictionary = {}
 	for z in range(center.y - STREAM_RADIUS, center.y + STREAM_RADIUS + 1):
 		for x in range(center.x - STREAM_RADIUS, center.x + STREAM_RADIUS + 1):
