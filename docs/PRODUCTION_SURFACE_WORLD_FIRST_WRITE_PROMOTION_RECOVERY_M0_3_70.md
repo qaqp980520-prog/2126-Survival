@@ -31,6 +31,8 @@ New first-ever-save cases verify:
 2. A valid-but-different post-promotion Primary is rejected.
 3. The persistent intent records the expected digest and an explicitly empty previous digest.
 4. A missing `previous_sha256` field is rejected as malformed rather than interpreted as a first-write marker.
+5. A parseable but hash-mismatched candidate fails closed and is preserved for diagnosis.
+6. A missing candidate fails closed while the promotion intent remains.
 4. The exact verified candidate remains in `.restore.tmp`.
 5. A one-shot recovery rename failure retains the marker and candidate.
 6. A subsequent retry restores the exact original candidate bytes.
