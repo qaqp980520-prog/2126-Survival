@@ -44,9 +44,25 @@ No save-envelope schema change, promotion-intent format change, scene import, au
 
 No manual import or scene wiring is required. The existing root-project Godot 4.3 Full Compatibility Gate and Production SurfaceWorld Save Validation execute the regression. The dedicated workflow runs on Linux and native Windows.
 
-## Validation status
+## Runtime/test HEAD validation — completed
 
-Pending exact-head GitHub Actions validation. Local Godot 4.3 is unavailable in this environment; do not claim a local runtime pass. The exact PR HEAD must pass the dedicated Linux 10/10 and native Windows 8/8 jobs, Full Gate 553/553, full-log audit, and merge-ref tree equality before this record is marked complete.
+Runtime/test HEAD: 1dacc6d1da9a0493145344dbd2952145c0c0ffe5.
+
+- Dedicated Production SurfaceWorld Save Validation [Run 46603948547](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46603948547): Linux 10/10 and native Windows 8/8; 651 PASS markers per platform. All 13 M0.3.72 assertions passed on both platforms.
+- Linux dedicated log: 981 lines / 98,034 characters / 651 PASS markers.
+- Windows dedicated log: 921 lines / 96,774 characters / 651 PASS markers.
+- The marker_validation report on both platforms shows file_exists=true, parse_error=0, is_dictionary=true, format_id_matches=true, version_is_integer=true, version_matches=true, expected_sha256_matches=true, previous_sha256_matches=true.
+- Full Godot 4.3 Compatibility Gate [Run 46603948775](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46603948775): 553/553 successful, 0 failed, 0 skipped.
+- Full log: 84,800 lines / 7,762,702 characters / 78,455 PASS markers / 26 Godot warnings plus one inherited Node.js 20 deprecation warning from parent #452 actions/checkout@v4.
+- All 331 raw ERROR/FAIL/SKIP keyword matches are echoed workflow guard source; no actual Script, Parse, Runtime, ERROR, FAIL, or SKIP diagnostics, ObjectDB leak, or Orphan StringName diagnostic.
+- Key integration and regression steps 205 (Production SurfaceWorld), 211 (Underground Mining), 237 (quick-use), 261 (world seed), 305 (all-layer cache), 310 (terrain patch persistence), 315 (all-chunk terrain reload), 431 and 441 (randomized 4×4 terrain soaks), 545 (world-bridge restore isolation), 547 (synchronous mineral lifecycle), 548 (asynchronous mineral contract), 550 (clean workspace), and 552 (container shutdown) all succeeded.
+- PR merge-ref commit 21a3085579b2febea9c005f1dd3ec82917adc54d has zero changed files relative to tested HEAD 1dacc6d..., confirming the merge-ref tree equals the runtime/test HEAD tree.
+
+Local Godot 4.3 is unavailable in this environment; all runtime validation above was executed by GitHub Actions.
+
+## Documentation-closeout HEAD validation — pending
+
+This documentation-only commit changes the PR HEAD and triggers fresh Dedicated Linux/Windows Save Validation and Full Godot 4.3 Compatibility Gate workflows. Do not describe the documentation-closeout HEAD as validated until all new exact-head jobs complete, full logs are audited, and the new merge-ref tree equals the tested HEAD tree.
 
 ## Limitations
 
