@@ -53,6 +53,7 @@ func update_player_position(world_position: Vector3, force: bool = false) -> boo
 			continue
 		var old_cell: Node = _loaded_cells[key]
 		if is_instance_valid(old_cell):
+			_set_collision_enabled(old_cell, false)
 			old_cell.queue_free()
 		_loaded_cells.erase(key)
 	return true
