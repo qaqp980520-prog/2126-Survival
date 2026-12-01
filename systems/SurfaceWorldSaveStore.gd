@@ -194,6 +194,21 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 			"previous_path": previous_path,
 			"backup_path": backup_path
 		}
+	var verified_primary: Dictionary = read_valid_file(path, payload_validator)
+	var primary_matches_verified_temp: bool = bool(verified_primary.get("ok", false)) and str(verified_primary.get("raw_text", "")) == str(verified_temp.get("raw_text", ""))
+	if not primary_matches_verified_temp:
+		return {
+			"ok": false,
+			"phase": "primary_verify",
+			"reason": "promoted_primary_verification_failed",
+			"recovery_required": true,
+			"primary_path": path,
+			"previous_path": previous_path if FileAccess.file_exists(previous_path) else "",
+			"backup_path": backup_path if FileAccess.file_exists(backup_path) else "",
+			"verification_reason": str(verified_primary.get("reason", "")),
+			"verification_error": int(verified_primary.get("error", OK)),
+			"raw_text_matches_temp": primary_matches_verified_temp
+		}
 	var archive_path: String = ""
 	var cleanup_warning: String = ""
 	if FileAccess.file_exists(previous_path):
