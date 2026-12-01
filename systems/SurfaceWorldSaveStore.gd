@@ -175,11 +175,18 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 				_remove_file_if_present(temp_path)
 				return {"ok": false, "phase": "backup_replace", "reason": "verified_backup_promotion_failed", "error": backup_rename_error}
 	var promotion_intent_path: String = ""
+	var known_good_previous_raw_text: String = ""
 	if bool(primary_valid.get("ok", false)):
+		known_good_previous_raw_text = str(primary_valid.get("raw_text", ""))
+	else:
+		var existing_backup: Dictionary = read_valid_file(backup_path, payload_validator)
+		if bool(existing_backup.get("ok", false)):
+			known_good_previous_raw_text = str(existing_backup.get("raw_text", ""))
+	if not known_good_previous_raw_text.is_empty():
 		var intent_report: Dictionary = _write_promotion_intent(
 			path,
 			str(verified_temp.get("raw_text", "")),
-			str(primary_valid.get("raw_text", "")),
+			known_good_previous_raw_text,
 			rename_operation
 		)
 		if not bool(intent_report.get("ok", false)):
