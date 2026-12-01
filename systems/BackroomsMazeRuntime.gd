@@ -131,7 +131,7 @@ func _create_cell(cell: Vector2i) -> void:
 	ceiling_material.emission_enabled = true
 	ceiling_material.emission = Color(0.18, 0.15, 0.08)
 	ceiling_material.emission_energy_multiplier = 0.45
-	if DisplayServer.get_name() != "headless":
+	if not _is_headless():
 		_add_static_box(root, "Ceiling", Vector3(0.0, WALL_HEIGHT + 0.18, 0.0), Vector3(CELL_SIZE, 0.28, CELL_SIZE), ceiling_material, false)
 	var north_open := _edge_is_open(cell, Vector2i(0, -1))
 	var west_open := _edge_is_open(cell, Vector2i(-1, 0))
@@ -146,7 +146,7 @@ func _create_cell(cell: Vector2i) -> void:
 	elif partition_style == 1:
 		var offset_x := -0.7 if _hash_value(cell.x, cell.y, 31) % 2 == 0 else 0.7
 		_add_static_box(root, "InteriorBaffle", Vector3(offset_x, WALL_HEIGHT * 0.5, 0.0), Vector3(0.18, WALL_HEIGHT, CELL_SIZE - 2.2), _wall_material, true)
-	if _hash_value(cell.x, cell.y, 71) % 3 == 0 and DisplayServer.get_name() != "headless":
+	if _hash_value(cell.x, cell.y, 71) % 3 == 0 and not _is_headless():
 		var panel_material := StandardMaterial3D.new()
 		panel_material.albedo_color = Color(1.0, 0.96, 0.78)
 		panel_material.emission_enabled = true
@@ -174,7 +174,7 @@ func _spawn_entity_visuals(cell_root: Node3D, cell: Vector2i, north_open: bool) 
 		entity_root.name = "Entity_" + entity_id
 		entity_root.set_meta("backrooms_entity_id", entity_id)
 		entity_root.set_meta("spawn_cell", cell)
-		if DisplayServer.get_name() == "headless":
+		if _is_headless():
 			cell_root.add_child(entity_root)
 			continue
 		var mesh_instance := MeshInstance3D.new()
@@ -290,6 +290,9 @@ func _set_collision_enabled(root_node: Node, enabled: bool) -> void:
 			collision_object.collision_layer = 1 if enabled else 0
 			collision_object.collision_mask = 1 if enabled else 0
 		_set_collision_enabled(child, enabled)
+
+func _is_headless() -> bool:
+	return OS.has_feature("headless") or DisplayServer.get_name() == "headless"
 
 func _is_finite_vector3(value: Vector3) -> bool:
 	return is_finite(value.x) and is_finite(value.y) and is_finite(value.z)
