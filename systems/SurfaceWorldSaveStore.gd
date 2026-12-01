@@ -435,7 +435,30 @@ static func _recover_promotion_intent(path: String, payload_validator: Callable,
 		if not bool(recovery_report.get("ok", false)):
 			return {"ok": false, "handled": true, "reason": "previous_restore_after_failed_promotion_failed", "recovery_required": true, "recovery_report": recovery_report}
 		return {"ok": true, "handled": true, "phase": "previous_restored_after_failed_promotion", "archive_path": archive_path, "recovery_report": recovery_report}
-	return {"ok": false, "handled": true, "reason": "promotion_intent_has_no_matching_previous", "recovery_required": true, "primary_report": primary_result, "previous_report": previous_result, "previous_path": previous_path}
+	var backup_path: String = path + ".bak"
+	var backup_result: Dictionary = read_valid_file(backup_path, payload_validator)
+	var backup_matches_previous: bool = bool(backup_result.get("ok", false)) and str(backup_result.get("raw_text", "")).sha256_text() == previous_hash
+	if backup_matches_previous:
+		var backup_primary_archive_path: String = ""
+		var backup_previous_archive_path: String = ""
+		if FileAccess.file_exists(path):
+			backup_primary_archive_path = _unique_corrupt_archive_path(path)
+			var backup_primary_archive_error: int = _rename_path(path, backup_primary_archive_path, rename_operation)
+			if backup_primary_archive_error != OK:
+				return {"ok": false, "handled": true, "reason": "unverified_primary_could_not_be_archived_before_backup_restore", "error": backup_primary_archive_error, "recovery_required": true}
+		if FileAccess.file_exists(previous_path):
+			backup_previous_archive_path = _unique_corrupt_archive_path(path)
+			var backup_previous_archive_error: int = _rename_path(previous_path, backup_previous_archive_path, rename_operation)
+			if backup_previous_archive_error != OK:
+				return {"ok": false, "handled": true, "reason": "unverified_previous_could_not_be_archived_before_backup_restore", "error": backup_previous_archive_error, "recovery_required": true}
+		var backup_recovery_report: Dictionary = promote_backup(path, payload_validator, rename_operation)
+		if not bool(backup_recovery_report.get("ok", false)):
+			return {"ok": false, "handled": true, "reason": "known_good_backup_restore_after_failed_promotion_failed", "recovery_required": true, "backup_recovery_report": backup_recovery_report}
+		if not _remove_file_if_present(marker_path):
+			return {"ok": false, "handled": true, "reason": "promotion_intent_cleanup_failed_after_backup_restore", "recovery_required": true, "marker_path": marker_path}
+		_remove_file_if_present(marker_temp_path)
+		return {"ok": true, "handled": true, "phase": "backup_restored_after_failed_promotion", "primary_archive_path": backup_primary_archive_path, "previous_archive_path": backup_previous_archive_path, "backup_recovery_report": backup_recovery_report}
+	return {"ok": false, "handled": true, "reason": "promotion_intent_has_no_matching_previous_or_backup", "recovery_required": true, "primary_report": primary_result, "previous_report": previous_result, "backup_report": backup_result, "previous_path": previous_path}
 
 
 static func _is_sha256_hex(value: String) -> bool:
