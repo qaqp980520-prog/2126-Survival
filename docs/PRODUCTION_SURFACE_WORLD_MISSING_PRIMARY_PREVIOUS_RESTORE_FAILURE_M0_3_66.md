@@ -10,7 +10,7 @@ The existing M0.3.65 coverage exercised restore failure after an invalid Primary
 
 - Test-only change; no production GDScript, save schema, serialized payload, or scene changes.
 - Target: `tests/production_surface_world_test.gd`.
-- Add assertions for:
+- Added 13 assertions for:
   - restore failure is reported;
   - `recovery_required` remains true;
   - `rollback_attempted` is false;
@@ -33,9 +33,15 @@ The existing M0.3.65 coverage exercised restore failure after an invalid Primary
 
 No asset import or scene attachment is required. The test is executed by the existing Production SurfaceWorld Save/Load validation workflow and the full Godot 4.3 headless compatibility gate.
 
-## Validation Status
+## Validation Status — Exact HEAD Completed
 
-Pending exact-head CI for this branch. Local Godot 4.3 is unavailable in this environment; no local engine test is claimed.
+PR #482 exact HEAD: `a2e687d392cd560a27d624120d9fcc4c48e9ba27`.
+
+- Dedicated Production SurfaceWorld Save/Load [Run 46549496548](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46549496548): **10/10 steps successful**; all **13/13 new assertions PASS**.
+- Full Godot 4.3 Compatibility Gate [Run 46549496482](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46549496482): **553/553 steps successful, 0 failed, 0 skipped**.
+- Full Gate log audit: 84,601 lines / 7,742,016 characters / 78,256 PASS markers; 26 Godot warnings retained; no actual Script, Parse, Runtime, ERROR, or FAIL diagnostics after excluding echoed workflow shell-guard source; no ObjectDB leak or Orphan StringName diagnostics.
+- Exact merge-ref tree matched the tested PR head tree.
+- Local Godot 4.3 is unavailable; runtime validation was performed by the exact-head GitHub Actions jobs above.
 
 ## Limitations
 
@@ -43,4 +49,4 @@ This regression validates application-level recovery behavior and byte preservat
 
 ## Next Step
 
-Run the dedicated Production SurfaceWorld Save/Load workflow and the full Godot 4.3 compatibility gate against the exact PR head, then audit the complete logs before considering integration into #481.
+Keep PR #482 Draft until parent-first independent review of #481/#452 is available. The follow-up M0.3.67 audit investigates preservation of the valid Previous artifact through post-promotion verification; it is tracked separately and must pass its own exact-head CI before integration.
