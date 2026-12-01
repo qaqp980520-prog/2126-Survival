@@ -40,16 +40,25 @@ func _run() -> void:
 	_expect(bool(controller.call("restore_state", portal_snapshot)), "active surface portal state restores atomically")
 	_expect(int(controller.call("get_active_portal_id")) == original_portal_id, "restored portal preserves its one-use identity")
 
+	var portal_visual := controller.get("_portal_visual") as Node3D
+	var camera := world.get("camera") as Camera3D
+	_expect(portal_visual != null and camera != null, "production portal and SurfaceWorld camera are available for the actual interaction route")
+	if portal_visual != null and camera != null:
+		camera.look_at(portal_visual.global_position, Vector3.UP)
+		await physics_frame
+		var camera_target: Dictionary = world.call("_cast_camera_interaction_target")
+		_expect(str(camera_target.get("kind", "")) == "portal", "SurfaceWorld camera ray resolves the owned production portal")
+		world.set("_camera_interaction_target_cache", camera_target)
 	controller.call("debug_fail_next_build")
-	var rejected_build: Dictionary = controller.call("interact_active_portal")
-	_expect(not bool(rejected_build.get("ok", false)), "failed destination construction is reported as a failed portal interaction")
+	var rejected_build: Dictionary = world.call("_interact_current_target")
+	_expect(not bool(rejected_build.get("ok", false)), "failed destination construction is reported as a failed SurfaceWorld interaction")
 	_expect(str(rejected_build.get("reason", "")) == "injected_backrooms_runtime_build_failure", "runtime-build failure reason is preserved")
 	_expect(bool(controller.call("has_active_portal")), "failed destination construction does not consume the portal")
 	_expect(not bool(controller.call("is_in_backrooms")), "failed destination construction leaves the location session inactive")
 	_expect(surface_chunks.visible, "failed destination construction keeps SurfaceWorld visible")
 	_expect(str(controller.call("get_state_name")) == "IDLE", "failed destination construction cancels the prepared transaction")
 
-	var entered: Dictionary = controller.call("interact_active_portal")
+	var entered: Dictionary = world.call("_interact_current_target")
 	_expect(bool(entered.get("ok", false)), "production portal enters the prepared Backrooms destination")
 	_expect(player.global_position.is_equal_approx(Vector3(0.0, 2.0, 0.0)), "entry commits the player at the validated Backrooms spawn position")
 	var null_meshes_after: Array[String] = _collect_null_mesh_paths(world, "SurfaceWorld")
