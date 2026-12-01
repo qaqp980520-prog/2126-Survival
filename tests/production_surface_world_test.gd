@@ -967,6 +967,7 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(not bool(intent_stage_failure.get("ok", false)) and bool(intent_stage_failure.get("recovery_required", false)), "failed Primary staging retains a recoverable promotion intent")
 	_expect(FileAccess.file_exists(intent_stage_path + ".promotion"), "promotion intent exists before Primary staging begins")
 	_expect(FileAccess.get_file_as_string(intent_stage_path) == intent_stage_previous_text, "failed staging leaves the original Primary untouched")
+	_expect(_write_test_text(intent_stage_path + ".tmp", "uncommitted candidate temp"), "simulate a stale write temp left by interruption before staging")
 	_promotion_fail_path = ""
 	var intent_stage_retry: Dictionary = SaveStoreScript.recover_interrupted_write(
 		intent_stage_path,
@@ -975,6 +976,7 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(bool(intent_stage_retry.get("ok", false)), "pre-promotion intent is safely cleared when the original Primary remains intact")
 	_expect(FileAccess.get_file_as_string(intent_stage_path) == intent_stage_previous_text, "pre-promotion recovery preserves the original Primary bytes")
 	_expect(not FileAccess.file_exists(intent_stage_path + ".promotion"), "pre-promotion recovery removes the resolved intent marker")
+	_expect(not FileAccess.file_exists(intent_stage_path + ".tmp"), "pre-promotion recovery removes the abandoned write temp")
 	_cleanup_save_test_files(intent_stage_path)
 
 	var intent_backup_fallback_path: String = "user://production_surface_world_promotion_intent_backup_fallback_test.json"
