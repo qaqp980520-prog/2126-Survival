@@ -811,6 +811,57 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(FileAccess.get_file_as_string(promotion_path) == last_valid_primary, "interrupted promotion recovery restores the last valid primary byte-for-byte")
 	_promotion_fail_path = ""
 
+	var post_promotion_verify_path: String = "user://production_surface_world_post_promotion_verify_test.json"
+	_cleanup_save_test_files(post_promotion_verify_path)
+	var post_promotion_payload: Dictionary = world.call("serialize_stream_state")
+	var post_promotion_initial_envelope: Dictionary = SaveStoreScript.build_envelope(post_promotion_payload, now_unix + 20)
+	var post_promotion_initial_report: Dictionary = SaveStoreScript.write_atomic(
+		post_promotion_verify_path,
+		SaveStoreScript.encode_envelope(post_promotion_initial_envelope),
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(post_promotion_initial_report.get("ok", false)), "post-promotion verification fixture creates an initial valid Primary")
+	var post_promotion_previous_text: String = FileAccess.get_file_as_string(post_promotion_verify_path)
+	var post_promotion_previous_backup: Dictionary = SaveStoreScript.read_valid_file(
+		post_promotion_verify_path + ".bak",
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(post_promotion_previous_backup.get("ok", false)), "first-write fixture begins without a Backup sidecar")
+	var post_promotion_candidate_envelope: Dictionary = SaveStoreScript.build_envelope(post_promotion_payload, now_unix + 21)
+	_promotion_fail_path = post_promotion_verify_path
+	var post_promotion_failure_report: Dictionary = SaveStoreScript.write_atomic(
+		post_promotion_verify_path,
+		SaveStoreScript.encode_envelope(post_promotion_candidate_envelope),
+		Callable(world, "_validate_world_save_payload"),
+		Callable(self, "_rename_new_primary_then_corrupt")
+	)
+	_expect(not bool(post_promotion_failure_report.get("ok", false)), "post-promotion Primary corruption is rejected after rename reports success")
+	_expect(str(post_promotion_failure_report.get("phase", "")) == "primary_verify", "post-promotion corruption reports the dedicated Primary verification phase")
+	_expect(str(post_promotion_failure_report.get("reason", "")) == "promoted_primary_verification_failed", "post-promotion corruption reports the exact verification failure reason")
+	_expect(bool(post_promotion_failure_report.get("recovery_required", false)), "post-promotion corruption requires file recovery")
+	_expect(not bool(post_promotion_failure_report.get("raw_text_matches_temp", true)), "post-promotion corruption reports raw-text mismatch against the verified temp")
+	_expect(FileAccess.file_exists(post_promotion_verify_path + ".previous"), "post-promotion verification failure retains the last known-good Previous")
+	_expect(FileAccess.get_file_as_string(post_promotion_verify_path + ".previous") == post_promotion_previous_text, "post-promotion verification failure preserves Previous bytes exactly")
+	var post_promotion_backup: Dictionary = SaveStoreScript.read_valid_file(
+		post_promotion_verify_path + ".bak",
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(post_promotion_backup.get("ok", false)) and str(post_promotion_backup.get("raw_text", "")) == post_promotion_previous_text, "post-promotion verification failure retains the verified Backup byte-for-byte")
+	var post_promotion_invalid_primary: Dictionary = SaveStoreScript.read_valid_file(
+		post_promotion_verify_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(post_promotion_invalid_primary.get("ok", false)), "post-promotion corruption is rejected by the production Primary validator")
+	_promotion_fail_path = ""
+	var post_promotion_retry: Dictionary = SaveStoreScript.recover_interrupted_write(
+		post_promotion_verify_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(post_promotion_retry.get("ok", false)), "Previous recovery succeeds after the post-promotion corruption is removed")
+	_expect(FileAccess.get_file_as_string(post_promotion_verify_path) == post_promotion_previous_text, "post-promotion recovery restores the original Primary bytes exactly")
+	_expect(not FileAccess.file_exists(post_promotion_verify_path + ".previous"), "post-promotion recovery consumes Previous only after Primary verification")
+	_cleanup_save_test_files(post_promotion_verify_path)
+
 	var recovery_rollback_path: String = "user://production_surface_world_recovery_rollback_test.json"
 	_cleanup_save_test_files(recovery_rollback_path)
 	_expect(bool(world.call("save_game", recovery_rollback_path)), "recovery-rollback fixture creates a valid primary")
@@ -1191,6 +1242,24 @@ func _rename_fail_previous_restore_and_optional_rollback(source_absolute: String
 	if _recovery_fail_rollback and destination_absolute == primary_absolute and source_absolute.contains(".corrupt."):
 		return ERR_CANT_CREATE
 	return DirAccess.rename_absolute(source_absolute, destination_absolute)
+
+
+func _rename_new_primary_then_corrupt(source_absolute: String, destination_absolute: String) -> int:
+	var rename_error: int = DirAccess.rename_absolute(source_absolute, destination_absolute)
+	if rename_error != OK:
+		return rename_error
+	var primary_absolute: String = ProjectSettings.globalize_path(_promotion_fail_path)
+	if destination_absolute == primary_absolute and source_absolute == primary_absolute + ".tmp":
+		var file := FileAccess.open(destination_absolute, FileAccess.WRITE)
+		if file == null:
+			return FileAccess.get_open_error()
+		file.store_string("{injected post-promotion write corruption")
+		file.flush()
+		var write_error: int = file.get_error()
+		file.close()
+		if write_error != OK:
+			return write_error
+	return OK
 
 
 func _rename_previous_restore_then_corrupt_primary(source_absolute: String, destination_absolute: String) -> int:
