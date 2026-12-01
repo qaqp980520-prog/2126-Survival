@@ -968,7 +968,17 @@ func _test_durable_save_load(now_unix: int) -> void:
 	var first_write_marker: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(first_write_path + ".promotion"))
 	_expect(str(first_write_marker.get("expected_sha256", "")) == first_write_candidate_text.sha256_text(), "first-write intent records the exact expected candidate digest")
 	_expect(str(first_write_marker.get("previous_sha256", "not-empty")) == "", "first-write intent explicitly records that no prior known-good save exists")
+	_expect(int(first_write_marker.get("format_version", 0)) == 2, "first-write intent uses promotion marker format version 2")
 	var first_write_marker_text: String = FileAccess.get_file_as_string(first_write_path + ".promotion")
+	var legacy_empty_hash_marker: Dictionary = first_write_marker.duplicate(true)
+	legacy_empty_hash_marker["format_version"] = 1
+	_expect(_write_test_text(first_write_path + ".promotion", JSON.stringify(legacy_empty_hash_marker)), "legacy schema fixture writes version 1 with an empty previous hash")
+	var legacy_empty_hash_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		first_write_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(legacy_empty_hash_report.get("ok", false)) and str(legacy_empty_hash_report.get("reason", "")) == "promotion_intent_schema_invalid", "legacy version 1 marker rejects an empty previous hash")
+	_expect(_write_test_text(first_write_path + ".promotion", first_write_marker_text), "first-write schema fixture restores version 2 marker")
 	var missing_previous_hash_marker: Dictionary = first_write_marker.duplicate(true)
 	missing_previous_hash_marker.erase("previous_sha256")
 	_expect(_write_test_text(first_write_path + ".promotion", JSON.stringify(missing_previous_hash_marker)), "first-write schema fixture removes the explicit previous-hash field")
@@ -1061,6 +1071,10 @@ func _test_durable_save_load(now_unix: int) -> void:
 	var intent_stage_marker: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(intent_stage_path + ".promotion"))
 	_expect(str(intent_stage_marker.get("expected_sha256", "")).length() == 64 and str(intent_stage_marker.get("previous_sha256", "")).length() == 64, "promotion intent records both expected and previous SHA-256 digests")
 	_expect(str(intent_stage_marker.get("expected_sha256", "")) == intent_stage_candidate_text.sha256_text() and str(intent_stage_marker.get("previous_sha256", "")) == intent_stage_previous_text.sha256_text(), "promotion intent hashes the exact expected and previous serialized envelopes")
+	_expect(int(intent_stage_marker.get("format_version", 0)) == 2, "new promotion intents use format version 2")
+	var legacy_intent_stage_marker: Dictionary = intent_stage_marker.duplicate(true)
+	legacy_intent_stage_marker["format_version"] = 1
+	_expect(_write_test_text(intent_stage_path + ".promotion", JSON.stringify(legacy_intent_stage_marker)), "legacy compatibility fixture writes a version 1 marker with a previous digest")
 	_expect(FileAccess.get_file_as_string(intent_stage_path) == intent_stage_previous_text, "failed staging leaves the original Primary untouched")
 	_expect(_write_test_text(intent_stage_path + ".tmp", "uncommitted candidate temp"), "simulate a stale write temp left by interruption before staging")
 	_promotion_fail_path = ""
