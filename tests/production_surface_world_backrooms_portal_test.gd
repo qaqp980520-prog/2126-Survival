@@ -26,6 +26,10 @@ func _run() -> void:
 		_finish(1)
 		return
 	var surface_return_position: Vector3 = player.global_position
+	var legacy_surface_save: Dictionary = world.call("serialize_stream_state")
+	legacy_surface_save.erase("backrooms_portal_runtime")
+	_expect(bool(world.call("restore_stream_state", legacy_surface_save, int(Time.get_unix_time_from_system()))), "legacy SurfaceWorld saves without Backrooms state restore to an inactive portal session")
+	world.set_physics_process(false)
 	_expect(bool(controller.call("debug_spawn_portal")), "debug portal spawns through the production PortalDirector")
 	_expect(bool(controller.call("has_active_portal")), "production portal director retains the active portal")
 	var original_portal_id: int = int(controller.call("get_active_portal_id"))
@@ -45,6 +49,7 @@ func _run() -> void:
 
 	var entered: Dictionary = controller.call("interact_active_portal")
 	_expect(bool(entered.get("ok", false)), "production portal enters the prepared Backrooms destination")
+	_expect(player.global_position.is_equal_approx(Vector3(0.0, 2.0, 0.0)), "entry commits the player at the validated Backrooms spawn position")
 	await process_frame
 	_expect(bool(controller.call("is_in_backrooms")), "successful entry activates the Backrooms location session")
 	_expect(str(controller.call("get_state_name")) == "IN_BACKROOMS", "transition manager records the committed Backrooms state")
@@ -60,8 +65,6 @@ func _run() -> void:
 		for entity_id in spawned_entities:
 			_expect(allowed_entities.has(str(entity_id)), "production maze only spawns level-whitelisted entity IDs")
 		_expect(int(session_save_seed(controller)) >= 0, "location session exposes a valid derived Backrooms seed")
-	_expect(player.global_position.is_equal_approx(Vector3(0.0, 2.0, 0.0)), "player moves to the validated Backrooms entry position")
-
 	var backrooms_save: Dictionary = world.call("serialize_stream_state")
 	_expect(not backrooms_save.is_empty() and backrooms_save.has("backrooms_portal_runtime"), "SurfaceWorld save includes portal director and location session state")
 	var saved_surface_position: Array = backrooms_save.get("player_position", [])
@@ -76,6 +79,14 @@ func _run() -> void:
 	var saved_backrooms_position := Vector3.ZERO
 	if backrooms_position_value.size() == 3:
 		saved_backrooms_position = Vector3(float(backrooms_position_value[0]), float(backrooms_position_value[1]), float(backrooms_position_value[2]))
+	var invalid_auxiliary_save: Dictionary = backrooms_save.duplicate(true)
+	var invalid_stamina: Dictionary = invalid_auxiliary_save.get("stamina", {})
+	invalid_stamina["current"] = 999.0
+	invalid_auxiliary_save["stamina"] = invalid_stamina
+	var rejected_auxiliary_restore: bool = bool(world.call("restore_stream_state", invalid_auxiliary_save, int(Time.get_unix_time_from_system()) + 1))
+	_expect(not rejected_auxiliary_restore, "invalid stamina rejects a Backrooms save without partial restore")
+	_expect(bool(controller.call("is_in_backrooms")) and not surface_chunks.visible, "auxiliary restore rollback reactivates the previous Backrooms session")
+	_expect(player.global_position.is_equal_approx(saved_backrooms_position), "auxiliary restore rollback restores the previous Backrooms player position")
 	player.global_position += Vector3(2.0, 0.0, 0.0)
 	_expect(bool(controller.call("update_player_position")), "Backrooms cell streaming and session position update together")
 	var restored_save: bool = bool(world.call("restore_stream_state", backrooms_save, int(Time.get_unix_time_from_system()) + 1))
