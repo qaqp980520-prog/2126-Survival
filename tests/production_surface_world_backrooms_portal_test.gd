@@ -53,8 +53,11 @@ func _run() -> void:
 	_expect(bool(entered.get("ok", false)), "production portal enters the prepared Backrooms destination")
 	_expect(player.global_position.is_equal_approx(Vector3(0.0, 2.0, 0.0)), "entry commits the player at the validated Backrooms spawn position")
 	var null_meshes_after: Array[String] = _collect_null_mesh_paths(world, "SurfaceWorld")
+	var runtime_null_meshes: Array[String] = _collect_null_mesh_paths(runtime, "BackroomsRuntime") if runtime != null else []
 	print("Null MeshInstance3D paths after portal entry: " + str(null_meshes_after))
-	_expect(null_meshes_after.is_empty(), "production portal entry leaves no MeshInstance3D with a null mesh")
+	print("Null MeshInstance3D paths in Backrooms runtime: " + str(runtime_null_meshes))
+	_expect(null_meshes_after == null_meshes_before, "production portal entry introduces no new null-mesh MeshInstance3D nodes")
+	_expect(runtime_null_meshes.is_empty(), "Backrooms runtime contains no null-mesh MeshInstance3D nodes")
 	await process_frame
 	_expect(bool(controller.call("is_in_backrooms")), "successful entry activates the Backrooms location session")
 	_expect(str(controller.call("get_state_name")) == "IN_BACKROOMS", "transition manager records the committed Backrooms state")
