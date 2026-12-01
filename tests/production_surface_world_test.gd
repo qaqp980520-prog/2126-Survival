@@ -356,6 +356,29 @@ func _test_save_path_symlink_guards() -> void:
 		user_directory.remove(direct_link_name)
 	_cleanup_save_test_files(direct_target)
 
+	var restore_temp_target: String = "user://run513_restore_temp_symlink_target.json"
+	var restore_temp_base: String = "user://run513_restore_temp_symlink_base.json"
+	var restore_temp_link_name: String = "run513_restore_temp_symlink_base.json.restore.tmp"
+	if user_directory.is_link(restore_temp_link_name):
+		user_directory.remove(restore_temp_link_name)
+	_expect(_write_test_text(restore_temp_target, "protected-restore-temp-target-bytes"), "write restore-temp symlink target")
+	var restore_temp_link_error: Error = user_directory.create_link(ProjectSettings.globalize_path(restore_temp_target), restore_temp_link_name)
+	if restore_temp_link_error != OK and OS.get_name() == "Windows":
+		print("SKIP: restore-temp sidecar symlink fixture requires Windows Developer Mode or elevated privileges.")
+		_cleanup_save_test_files(restore_temp_target)
+		return
+	_expect(restore_temp_link_error == OK, "create a .restore.tmp sidecar symlink inside user data")
+	if restore_temp_link_error == OK:
+		var restore_temp_read: Dictionary = SaveStoreScript.read_valid_file(restore_temp_base, Callable(world, "_validate_world_save_payload"))
+		_expect(not bool(restore_temp_read.get("ok", false)) and str(restore_temp_read.get("reason", "")) == "path_symlink", "reader rejects a .restore.tmp sidecar symlink")
+		var restore_temp_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(restore_temp_base, Callable(world, "_validate_world_save_payload"))
+		_expect(not bool(restore_temp_recovery.get("ok", false)) and str(restore_temp_recovery.get("reason", "")) == "path_symlink", "interrupted recovery rejects a .restore.tmp sidecar symlink")
+		var restore_temp_write: Dictionary = SaveStoreScript.write_atomic(restore_temp_base, "{}", Callable(world, "_validate_world_save_payload"))
+		_expect(not bool(restore_temp_write.get("ok", false)) and str(restore_temp_write.get("phase", "")) == "path_symlink", "writer rejects a .restore.tmp sidecar symlink")
+		_expect(FileAccess.get_file_as_string(restore_temp_target) == "protected-restore-temp-target-bytes", ".restore.tmp sidecar rejection preserves target bytes")
+		user_directory.remove(restore_temp_link_name)
+	_cleanup_save_test_files(restore_temp_target)
+
 
 func _inventory_count(item_id: String) -> int:
 	var payload: Dictionary = world.inventory_bridge.call("serialize_inventory")
