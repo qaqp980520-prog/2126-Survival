@@ -53,7 +53,13 @@ func _process(delta: float) -> void:
 		return
 	if _player == null or not is_instance_valid(_player):
 		return
-	if bool(_surface_world.get("_is_underground")) or bool(_surface_world.get("_surface_stream_pending")):
+	if bool(_surface_world.get("_is_underground")):
+		if _portal_visual != null and is_instance_valid(_portal_visual):
+			_portal_visual.visible = false
+		return
+	if _portal_visual != null and is_instance_valid(_portal_visual):
+		_portal_visual.visible = true
+	if bool(_surface_world.get("_surface_stream_pending")):
 		return
 	var active_portal: Dictionary = _get_active_portal()
 	if active_portal.is_empty():
