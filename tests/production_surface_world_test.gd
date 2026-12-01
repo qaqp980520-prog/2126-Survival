@@ -1241,6 +1241,111 @@ func _test_durable_save_load(now_unix: int) -> void:
 	)
 	_cleanup_save_test_files(first_write_intent_directory_path)
 
+	var promotion_temp_directory_path: String = "user://production_surface_world_promotion_temp_directory_test.json"
+	var promotion_temp_directory_absolute: String = ProjectSettings.globalize_path(promotion_temp_directory_path + ".promotion.tmp")
+	if DirAccess.dir_exists_absolute(promotion_temp_directory_absolute):
+		_expect(DirAccess.remove_absolute(promotion_temp_directory_absolute) == OK, "promotion-temp-directory fixture removes a stale empty obstruction")
+	_cleanup_save_test_files(promotion_temp_directory_path)
+	var promotion_temp_directory_baseline_text: String = SaveStoreScript.encode_envelope(
+		SaveStoreScript.build_envelope(world.call("serialize_stream_state"), now_unix + 41)
+	)
+	var promotion_temp_directory_baseline_report: Dictionary = SaveStoreScript.write_atomic(
+		promotion_temp_directory_path,
+		promotion_temp_directory_baseline_text,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(promotion_temp_directory_baseline_report.get("ok", false)), "promotion-temp-directory fixture establishes a valid Primary before obstruction")
+	_expect(
+		FileAccess.get_file_as_string(promotion_temp_directory_path) == promotion_temp_directory_baseline_text,
+		"promotion-temp-directory fixture records the exact baseline Primary bytes"
+	)
+	var promotion_temp_directory_create_error: Error = DirAccess.make_dir_absolute(promotion_temp_directory_absolute)
+	_expect(
+		promotion_temp_directory_create_error == OK or DirAccess.dir_exists_absolute(promotion_temp_directory_absolute),
+		"create a directory at the promotion-intent temporary path"
+	)
+	var promotion_temp_directory_requested_text: String = SaveStoreScript.encode_envelope(
+		SaveStoreScript.build_envelope(world.call("serialize_stream_state"), now_unix + 42)
+	)
+	var promotion_temp_directory_blocked_report: Dictionary = SaveStoreScript.write_atomic(
+		promotion_temp_directory_path,
+		promotion_temp_directory_requested_text,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(
+		not bool(promotion_temp_directory_blocked_report.get("ok", false))
+		and str(promotion_temp_directory_blocked_report.get("phase", "")) == "interrupted_write_recovery"
+		and str(promotion_temp_directory_blocked_report.get("reason", "")) == "promotion_intent_temp_path_is_directory"
+		and bool(promotion_temp_directory_blocked_report.get("recovery_required", false)),
+		"promotion-temp directory obstruction blocks the write through the recovery barrier"
+	)
+	_expect(DirAccess.dir_exists_absolute(promotion_temp_directory_absolute), "blocked write preserves the promotion-temp directory obstruction")
+	_expect(
+		FileAccess.get_file_as_string(promotion_temp_directory_path) == promotion_temp_directory_baseline_text,
+		"blocked write preserves the previously verified Primary byte-for-byte"
+	)
+	_expect(
+		not FileAccess.file_exists(promotion_temp_directory_path + ".promotion")
+		and not FileAccess.file_exists(promotion_temp_directory_path + ".tmp")
+		and not FileAccess.file_exists(promotion_temp_directory_path + ".previous"),
+		"blocked write does not create a marker, ordinary temp, or Previous sidecar"
+	)
+	var promotion_temp_directory_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(
+		promotion_temp_directory_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(
+		not bool(promotion_temp_directory_recovery.get("ok", false))
+		and str(promotion_temp_directory_recovery.get("reason", "")) == "promotion_intent_temp_path_is_directory"
+		and bool(promotion_temp_directory_recovery.get("recovery_required", false)),
+		"direct recovery also fails closed while the promotion-temp directory exists"
+	)
+	_expect(
+		FileAccess.get_file_as_string(promotion_temp_directory_path) == promotion_temp_directory_baseline_text,
+		"repeated blocked recovery leaves the baseline Primary unchanged"
+	)
+	_expect(DirAccess.remove_absolute(promotion_temp_directory_absolute) == OK, "fixture removes the injected promotion-temp directory before retry")
+	var promotion_temp_directory_cleared_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		promotion_temp_directory_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(
+		bool(promotion_temp_directory_cleared_report.get("ok", false))
+		and str(promotion_temp_directory_cleared_report.get("phase", "")) == "no_interrupted_write",
+		"removing the temp obstruction restores the no-interrupted-write state"
+	)
+	_expect(
+		FileAccess.get_file_as_string(promotion_temp_directory_path) == promotion_temp_directory_baseline_text,
+		"clearing the obstruction does not alter the baseline Primary"
+	)
+	var promotion_temp_directory_retry: Dictionary = SaveStoreScript.write_atomic(
+		promotion_temp_directory_path,
+		promotion_temp_directory_requested_text,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(promotion_temp_directory_retry.get("ok", false)), "save retry succeeds after the promotion-temp obstruction is removed")
+	_expect(
+		FileAccess.get_file_as_string(promotion_temp_directory_path) == promotion_temp_directory_requested_text,
+		"successful retry persists the exact requested Primary bytes"
+	)
+	var promotion_temp_directory_backup: Dictionary = SaveStoreScript.read_valid_file(
+		promotion_temp_directory_path + ".bak",
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(
+		bool(promotion_temp_directory_backup.get("ok", false))
+		and str(promotion_temp_directory_backup.get("raw_text", "")) == promotion_temp_directory_baseline_text,
+		"successful retry preserves the exact pre-obstruction Primary as the verified Backup"
+	)
+	_expect(
+		not FileAccess.file_exists(promotion_temp_directory_path + ".promotion")
+		and not FileAccess.file_exists(promotion_temp_directory_path + ".promotion.tmp")
+		and not FileAccess.file_exists(promotion_temp_directory_path + ".previous")
+		and not FileAccess.file_exists(promotion_temp_directory_path + ".tmp"),
+		"successful retry removes promotion and transaction sidecars after Primary verification"
+	)
+	_cleanup_save_test_files(promotion_temp_directory_path)
+
 	var first_write_success_path: String = "user://production_surface_world_first_write_success_cleanup_test.json"
 	_cleanup_save_test_files(first_write_success_path)
 	var first_write_success_envelope: Dictionary = SaveStoreScript.build_envelope(
