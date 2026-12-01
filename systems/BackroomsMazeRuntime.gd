@@ -163,7 +163,7 @@ func _spawn_entity_visuals(cell_root: Node3D, cell: Vector2i, north_open: bool) 
 		entity_root.set_meta("backrooms_entity_id", entity_id)
 		entity_root.set_meta("spawn_cell", cell)
 		var mesh_instance := MeshInstance3D.new()
-		var mesh: PrimitiveMesh
+		var mesh: PrimitiveMesh = SphereMesh.new()
 		var material := StandardMaterial3D.new()
 		material.roughness = 0.9
 		var offset_x := float(_hash_value(cell.x, cell.y, 910 + entity_id.length()) % 5 - 2) * 0.48
