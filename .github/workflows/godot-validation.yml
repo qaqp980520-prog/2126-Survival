@@ -176,6 +176,10 @@ jobs:
           test -f tests/backrooms_transition_manager_test.gd
           test -f tests/backrooms_portal_scene_test.gd
           test -f tests/backrooms_portal_playground_test.gd
+          test -f systems/BackroomsProductionPortalController.gd
+          test -f systems/BackroomsMazeRuntime.gd
+          test -f tests/production_surface_world_backrooms_portal_test.gd
+          test -f docs/BACKROOMS_PRODUCTION_PORTAL_HANDOFF_M0_1_145.md
           test -f tests/world_bridge_save_adapter_integration.gd
           test -f tests/mineral_catalog_test.gd
           test -f systems/MineralCatalog.gd
@@ -321,6 +325,17 @@ jobs:
             exit 1
           fi
           echo "$output" | grep -q 'Backrooms portal playground integration test passed.'
+      - name: Run production SurfaceWorld Backrooms portal handoff integration test
+        shell: bash
+        run: |
+          set -o pipefail
+          output="$(timeout -k 5s 60s godot --headless --path . --script res://tests/production_surface_world_backrooms_portal_test.gd 2>&1)" || { echo "$output"; exit 1; }
+          echo "$output"
+          if echo "$output" | grep -E 'SCRIPT ERROR|ERROR:|FAIL:'; then
+            echo "Godot reported script/runtime errors during production Backrooms portal handoff tests."
+            exit 1
+          fi
+          echo "$output" | grep -q 'Production SurfaceWorld Backrooms portal integration tests passed.'
       - name: Run inventory weight boundary regression tests
         shell: bash
         run: |
