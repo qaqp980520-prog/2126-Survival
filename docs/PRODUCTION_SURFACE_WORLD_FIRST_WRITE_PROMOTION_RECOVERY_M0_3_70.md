@@ -27,7 +27,7 @@ The existing `.restore.tmp` sidecar is reused; no new path family, save envelope
 
 Target: `tests/production_surface_world_test.gd`.
 
-New first-ever-save and compatibility cases verify:
+The first-write and compatibility suite adds 69 regression assertions across these cases:
 
 1. A save path starts with no Primary, Backup, or Previous.
 2. A valid-but-different post-promotion Primary is rejected.
@@ -59,14 +59,27 @@ Dependencies:
 
 No scene import, external asset, autoload, Project Settings, or save-envelope migration is required. Existing Production SurfaceWorld Save/Load validation and the root Godot 4.3 Full Compatibility Gate execute the new regression. The dedicated save workflow runs on Linux and native Windows.
 
-## Validation Status
+## Exact-Head Validation
 
-Pending exact-head CI. Do not claim a pass until Linux, Windows, Full Gate, complete logs, and PR Merge Ref tree equality are verified. Local Godot 4.3 is unavailable in this environment; engine validation must come from GitHub Actions.
+Runtime/test HEAD `ac1ff52e080e048b6d2172347735c93531cd1e6a` completed the following exact-head checks:
+
+- Dedicated Production SurfaceWorld Save Validation [Run 46588181079](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46588181079): Linux **10/10** and native Windows **8/8** successful.
+- Linux log: 957 lines / 95,290 characters / 627 PASS markers. Windows log: 897 lines / 94,004 characters / 627 PASS markers.
+- The 69 M0.3.70 regression assertions passed on both platforms, including first-write candidate retention, explicit empty previous digest, legacy-v1 compatibility, malformed-marker rejection, missing/hash-mismatched candidate fail-closed behavior, transient recovery retry, and exact-byte restoration.
+- No actual Script, Parse, Runtime, ERROR, FAIL, or SKIP diagnostics were found in either platform log. The single raw Windows `SKIP:` keyword match is the echoed PowerShell guard source, not a skipped test.
+- Full Godot 4.3 Compatibility Gate [Run 46588181041](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46588181041): **553/553 steps successful, 0 failed, 0 skipped**.
+- Full Gate log: 84,776 lines / 7,759,958 characters / 78,431 PASS markers. The Production SurfaceWorld, underground mining, world-seed, cache lifecycle, randomized terrain soak, world-bridge restore isolation, mineral lifecycle, and clean-workspace checks all passed.
+- Full log audit retained 26 warnings. All 661 raw ERROR/FAIL keyword matches were echoed workflow guard source; no actual engine error diagnostics were found. No ObjectDB leak or Orphan StringName diagnostics.
+- PR merge-ref commit `8827c65031d304f3805a26240327a270a6733f8a` compared against tested HEAD with **zero changed files**; the merge candidate tree therefore matches the tested HEAD tree.
+- Parent PR #485 exact HEAD `dd677db1b4ac04273a9598de47ffb05d6dfbf290` also has completed Dedicated Linux/Windows validation (Run 46584742946) and Full Gate 553/553 (Run 46584742851).
+- Local Godot 4.3 is unavailable; runtime validation was performed by GitHub Actions.
+
+The documentation-only closeout commit that records these results will trigger a fresh `docs/**` Full Gate. That new documentation HEAD must complete its own check before it is described as fully validated; the results above apply to runtime/test HEAD `ac1ff52...`.
 
 ## Limitations
 
-This is application-level first-write transaction recovery. It does not establish OS-level `fsync`, directory namespace durability, hardware-cache persistence, physical power-loss safety, macOS/iOS/Android behavior, or large-save performance.
+This is application-level first-write transaction recovery only. It does not establish OS-level `fsync`, directory namespace durability, hardware-cache persistence, physical power-loss safety, macOS/iOS/Android behavior, or large-save performance.
 
 ## Next Step
 
-Run exact-head Linux/Windows Dedicated Save Validation and the full Godot 4.3 gate. Audit the full logs and verify the PR Merge Ref tree. Keep this child Draft and stacked on #485 pending parent-first independent review.
+Complete the documentation-closeout HEAD Full Gate, audit its final logs and merge-ref tree, then keep PR #486 Draft pending independent parent-first review of #452 → #481 → #482 → #483 → #484 → #485 → #486. Do not merge this child independently of its parent chain.
