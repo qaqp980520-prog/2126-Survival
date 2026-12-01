@@ -27,7 +27,7 @@ The existing `.restore.tmp` sidecar is reused; no new path family, save envelope
 
 Target: `tests/production_surface_world_test.gd`.
 
-The first-write and compatibility suite adds 69 regression assertions across these cases:
+The first-write and compatibility suite adds **38 new `_expect()` regression assertions in PR #486** across these cases:
 
 1. A save path starts with no Primary, Backup, or Previous.
 2. A valid-but-different post-promotion Primary is rejected.
@@ -43,6 +43,8 @@ The first-write and compatibility suite adds 69 regression assertions across the
 12. A subsequent retry restores the exact original candidate bytes.
 13. Successful recovery removes the candidate and marker only after Primary verification.
 14. A normal first-ever save cleans up both temporary sidecars after successful verification.
+
+The separate **69-assertion** count belongs to parent PR #485 / M0.3.69, not this M0.3.70 child diff.
 
 ## Files and Dependencies
 
@@ -61,25 +63,29 @@ No scene import, external asset, autoload, Project Settings, or save-envelope mi
 
 ## Exact-Head Validation
 
-Runtime/test HEAD `ac1ff52e080e048b6d2172347735c93531cd1e6a` completed the following exact-head checks:
+Runtime/test HEAD `ac1ff52e080e048b6d2172347735c93531cd1e6a` completed:
 
 - Dedicated Production SurfaceWorld Save Validation [Run 46588181079](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46588181079): Linux **10/10** and native Windows **8/8** successful.
 - Linux log: 957 lines / 95,290 characters / 627 PASS markers. Windows log: 897 lines / 94,004 characters / 627 PASS markers.
-- The 69 M0.3.70 regression assertions passed on both platforms, including first-write candidate retention, explicit empty previous digest, legacy-v1 compatibility, malformed-marker rejection, missing/hash-mismatched candidate fail-closed behavior, transient recovery retry, and exact-byte restoration.
-- No actual Script, Parse, Runtime, ERROR, FAIL, or SKIP diagnostics were found in either platform log. The single raw Windows `SKIP:` keyword match is the echoed PowerShell guard source, not a skipped test.
+- All 38 new M0.3.70 assertions passed on both platforms.
+- No actual Script, Parse, Runtime, ERROR, FAIL, or SKIP diagnostics were found in either platform log. The single raw Windows `SKIP:` match was echoed PowerShell guard source, not a skipped test.
 - Full Godot 4.3 Compatibility Gate [Run 46588181041](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46588181041): **553/553 steps successful, 0 failed, 0 skipped**.
-- Full Gate log: 84,776 lines / 7,759,958 characters / 78,431 PASS markers. The Production SurfaceWorld, underground mining, world-seed, cache lifecycle, randomized terrain soak, world-bridge restore isolation, mineral lifecycle, and clean-workspace checks all passed.
-- Full log audit retained 26 warnings. All 661 raw ERROR/FAIL keyword matches were echoed workflow guard source; no actual engine error diagnostics were found. No ObjectDB leak or Orphan StringName diagnostics.
-- PR merge-ref commit `8827c65031d304f3805a26240327a270a6733f8a` compared against tested HEAD with **zero changed files**; the merge candidate tree therefore matches the tested HEAD tree.
-- Parent PR #485 exact HEAD `dd677db1b4ac04273a9598de47ffb05d6dfbf290` also has completed Dedicated Linux/Windows validation (Run 46584742946) and Full Gate 553/553 (Run 46584742851).
-- Local Godot 4.3 is unavailable; runtime validation was performed by GitHub Actions.
+- Full Gate log: 84,776 lines / 7,759,958 characters / 78,431 PASS markers. The 26 warnings remain recorded. All raw ERROR/FAIL token matches were echoed workflow guard source; no actual engine error, ObjectDB leak, or Orphan StringName diagnostics.
+- PR merge-ref commit `8827c65031d304f3805a26240327a270a6733f8a` compared against tested runtime/test HEAD with zero changed files.
 
-The documentation-only closeout commit that records these results will trigger a fresh `docs/**` Full Gate. That new documentation HEAD must complete its own check before it is described as fully validated; the results above apply to runtime/test HEAD `ac1ff52...`.
+Documentation-closeout HEAD `befd116b30b1b74f7b0a6dc5c1bcbbe3a320044a` also completed:
+
+- Dedicated Save Validation [Run 46594894812](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46594894812): Linux **10/10**, native Windows **8/8**, 627 PASS markers per platform; no actual engine or test SKIP diagnostics.
+- Full Gate [Run 46594894814](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46594894814): **553/553 successful, 0 failed, 0 skipped**.
+- Full log: 84,776 lines / 7,759,957 characters / 78,431 PASS markers / 26 warnings. All 661 raw ERROR/FAIL token matches were echoed workflow guard source; no actual engine error diagnostics.
+- Merge-ref commit `4e716b5f0f24cf2b6b603032cacaf8b758ee5456` compared against `befd116...` with zero changed files.
+
+The count-correction commit that updates this document will trigger a new `docs/**` Full Gate and Dedicated Save workflow. Its new HEAD must complete both checks and have its logs audited before it is described as fully validated. The results above apply to the exact runtime/test HEAD and the prior documentation-closeout HEAD named above.
 
 ## Limitations
 
-This is application-level first-write transaction recovery only. It does not establish OS-level `fsync`, directory namespace durability, hardware-cache persistence, physical power-loss safety, macOS/iOS/Android behavior, or large-save performance.
+This is application-level first-write transaction recovery. It does not establish OS-level `fsync`, directory namespace durability, hardware-cache persistence, physical power-loss safety, macOS/iOS/Android behavior, or large-save performance.
 
 ## Next Step
 
-Complete the documentation-closeout HEAD Full Gate, audit its final logs and merge-ref tree, then keep PR #486 Draft pending independent parent-first review of #452 → #481 → #482 → #483 → #484 → #485 → #486. Do not merge this child independently of its parent chain.
+Complete the new exact-head CI triggered by this count-correction commit, audit the complete Full Gate/Linux/Windows logs and merge-ref tree, then keep PR #486 Draft pending independent parent-first review of #452 → #481 → #482 → #483 → #484 → #485 → #486. Do not merge this child independently of its parent chain.
