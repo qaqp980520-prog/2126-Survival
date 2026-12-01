@@ -199,8 +199,9 @@ func update_player_position() -> bool:
 		return false
 	var position: Vector3 = _player.global_position
 	var streamed: bool = bool(_runtime.call("update_player_position", position))
-	var saved: bool = bool(_session.call("set_backrooms_position", position))
-	return streamed and saved
+	if not streamed:
+		return false
+	return bool(_session.call("set_backrooms_position", position))
 
 func return_to_surface() -> Dictionary:
 	if not is_in_backrooms() or _manager == null:
