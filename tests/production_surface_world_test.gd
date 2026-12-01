@@ -966,6 +966,8 @@ func _test_durable_save_load(now_unix: int) -> void:
 	)
 	_expect(not bool(intent_stage_failure.get("ok", false)) and bool(intent_stage_failure.get("recovery_required", false)), "failed Primary staging retains a recoverable promotion intent")
 	_expect(FileAccess.file_exists(intent_stage_path + ".promotion"), "promotion intent exists before Primary staging begins")
+	var intent_stage_marker: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(intent_stage_path + ".promotion"))
+	_expect(str(intent_stage_marker.get("expected_sha256", "")).length() == 64 and str(intent_stage_marker.get("previous_sha256", "")).length() == 64, "promotion intent records both expected and previous SHA-256 digests")
 	_expect(FileAccess.get_file_as_string(intent_stage_path) == intent_stage_previous_text, "failed staging leaves the original Primary untouched")
 	_expect(_write_test_text(intent_stage_path + ".tmp", "uncommitted candidate temp"), "simulate a stale write temp left by interruption before staging")
 	_promotion_fail_path = ""
