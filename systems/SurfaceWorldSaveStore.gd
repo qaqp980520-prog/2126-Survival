@@ -6,6 +6,10 @@ class_name SurfaceWorldSaveStore
 const FORMAT_ID: String = "2126.surface_world"
 const FORMAT_VERSION: int = 1
 const MAX_SAVE_BYTES: int = 16 * 1024 * 1024
+const PROMOTION_INTENT_FORMAT_ID: String = "2126.surface_world.promotion_intent"
+const PROMOTION_INTENT_FORMAT_VERSION: int = 1
+const PROMOTION_INTENT_SUFFIX: String = ".promotion"
+const PROMOTION_INTENT_TEMP_SUFFIX: String = ".promotion.tmp"
 
 static func build_envelope(payload: Dictionary, saved_at_unix: int) -> Dictionary:
 	var payload_copy: Dictionary = payload.duplicate(true)
@@ -99,7 +103,7 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 	var interrupted: Dictionary = recover_interrupted_write(path, payload_validator, rename_operation)
 	if not bool(interrupted.get("ok", false)):
 		return {"ok": false, "phase": "interrupted_write_recovery", "reason": str(interrupted.get("reason", "recovery_failed")), "recovery_required": true}
-	if not _remove_file_if_present(path + ".restore.tmp") or not _remove_file_if_present(path + ".bak.tmp"):
+	if not _remove_file_if_present(path + ".restore.tmp") or not _remove_file_if_present(path + ".bak.tmp") or not _remove_file_if_present(path + PROMOTION_INTENT_TEMP_SUFFIX):
 		return {"ok": false, "phase": "stale_temp_cleanup", "reason": "stale_recovery_temp_could_not_be_removed"}
 	var absolute_path: String = ProjectSettings.globalize_path(path)
 	var parent_path: String = absolute_path.get_base_dir()
@@ -170,29 +174,67 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 				_remove_file_if_present(backup_temp_path)
 				_remove_file_if_present(temp_path)
 				return {"ok": false, "phase": "backup_replace", "reason": "verified_backup_promotion_failed", "error": backup_rename_error}
+	var promotion_intent_path: String = ""
+	if bool(primary_valid.get("ok", false)):
+		var intent_report: Dictionary = _write_promotion_intent(
+			path,
+			str(verified_temp.get("raw_text", "")),
+			str(primary_valid.get("raw_text", "")),
+			rename_operation
+		)
+		if not bool(intent_report.get("ok", false)):
+			_remove_file_if_present(temp_path)
+			return {
+				"ok": false,
+				"phase": "promotion_intent",
+				"reason": str(intent_report.get("reason", "promotion_intent_write_failed")),
+				"error": int(intent_report.get("error", OK)),
+				"recovery_required": bool(intent_report.get("recovery_required", false)),
+				"promotion_intent_path": str(intent_report.get("path", path + PROMOTION_INTENT_SUFFIX))
+			}
+		promotion_intent_path = str(intent_report.get("path", path + PROMOTION_INTENT_SUFFIX))
 	if primary_exists:
 		if not _remove_file_if_present(previous_path):
 			_remove_file_if_present(temp_path)
-			return {"ok": false, "phase": "previous_cleanup", "reason": "stale_previous_file_could_not_be_removed"}
+			return {
+				"ok": false,
+				"phase": "previous_cleanup",
+				"reason": "stale_previous_file_could_not_be_removed",
+				"recovery_required": not promotion_intent_path.is_empty(),
+				"promotion_intent_path": promotion_intent_path
+			}
 		var move_primary_error: int = _rename_path(path, previous_path, rename_operation)
 		if move_primary_error != OK:
 			_remove_file_if_present(temp_path)
-			return {"ok": false, "phase": "primary_stage", "reason": "primary_could_not_be_staged", "error": move_primary_error}
+			return {
+				"ok": false,
+				"phase": "primary_stage",
+				"reason": "primary_could_not_be_staged",
+				"error": move_primary_error,
+				"recovery_required": not promotion_intent_path.is_empty(),
+				"promotion_intent_path": promotion_intent_path
+			}
 	var promote_error: int = _rename_path(temp_path, path, rename_operation)
 	if promote_error != OK:
 		var rollback_error: int = OK
 		if FileAccess.file_exists(previous_path):
 			rollback_error = _rename_path(previous_path, path, rename_operation)
+		var recovery_required: bool = rollback_error != OK
+		if not promotion_intent_path.is_empty() and rollback_error == OK:
+			var rollback_primary: Dictionary = read_valid_file(path, payload_validator)
+			var rollback_matches_previous: bool = bool(rollback_primary.get("ok", false)) and str(rollback_primary.get("raw_text", "")) == str(primary_valid.get("raw_text", ""))
+			recovery_required = not rollback_matches_previous or not _remove_file_if_present(promotion_intent_path)
 		_remove_file_if_present(temp_path)
 		return {
 			"ok": false,
 			"phase": "primary_promote",
 			"reason": "new_primary_promotion_failed",
 			"error": promote_error,
-			"recovery_required": rollback_error != OK,
+			"recovery_required": recovery_required,
 			"rollback_error": rollback_error,
 			"previous_path": previous_path,
-			"backup_path": backup_path
+			"backup_path": backup_path,
+			"promotion_intent_path": promotion_intent_path
 		}
 	var verified_primary: Dictionary = read_valid_file(path, payload_validator)
 	var primary_matches_verified_temp: bool = bool(verified_primary.get("ok", false)) and str(verified_primary.get("raw_text", "")) == str(verified_temp.get("raw_text", ""))
@@ -207,7 +249,8 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 			"backup_path": backup_path if FileAccess.file_exists(backup_path) else "",
 			"verification_reason": str(verified_primary.get("reason", "")),
 			"verification_error": int(verified_primary.get("error", OK)),
-			"raw_text_matches_temp": primary_matches_verified_temp
+			"raw_text_matches_temp": primary_matches_verified_temp,
+			"promotion_intent_path": promotion_intent_path
 		}
 	var archive_path: String = ""
 	var cleanup_warning: String = ""
@@ -221,13 +264,17 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 			if archive_error != OK:
 				archive_path = previous_path
 				cleanup_warning = "corrupt_primary_archive_rename_failed"
+	if not promotion_intent_path.is_empty() and cleanup_warning.is_empty():
+		if not _remove_file_if_present(promotion_intent_path):
+			cleanup_warning = "promotion_intent_cleanup_failed"
 	return {
 		"ok": true,
 		"phase": "complete",
 		"backup_path": backup_path if bool(primary_valid.get("ok", false)) else "",
 		"backup_archive_path": backup_archive_path if bool(primary_valid.get("ok", false)) else "",
 		"archive_path": archive_path,
-		"warning": cleanup_warning
+		"warning": cleanup_warning,
+		"promotion_intent_path": promotion_intent_path if FileAccess.file_exists(promotion_intent_path) else ""
 	}
 
 static func promote_backup(path: String, payload_validator: Callable, rename_operation: Callable = Callable()) -> Dictionary:
@@ -280,11 +327,134 @@ static func promote_backup(path: String, payload_validator: Callable, rename_ope
 		}
 	return {"ok": true, "phase": "backup_promoted", "archive_path": archive_path, "backup_path": backup_path}
 
+
+static func _write_promotion_intent(path: String, expected_raw_text: String, previous_raw_text: String, rename_operation: Callable) -> Dictionary:
+	var marker_path: String = path + PROMOTION_INTENT_SUFFIX
+	var marker_temp_path: String = path + PROMOTION_INTENT_TEMP_SUFFIX
+	if FileAccess.file_exists(marker_path) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(marker_path)):
+		return {"ok": false, "reason": "promotion_intent_already_exists", "recovery_required": true, "path": marker_path}
+	if not _remove_file_if_present(marker_temp_path):
+		return {"ok": false, "reason": "stale_promotion_intent_temp_could_not_be_removed"}
+	var marker_text: String = JSON.stringify({
+		"format_id": PROMOTION_INTENT_FORMAT_ID,
+		"format_version": PROMOTION_INTENT_FORMAT_VERSION,
+		"expected_sha256": expected_raw_text.sha256_text(),
+		"previous_sha256": previous_raw_text.sha256_text()
+	}, "", true, true)
+	var marker_file := FileAccess.open(marker_temp_path, FileAccess.WRITE)
+	if marker_file == null:
+		return {"ok": false, "reason": "promotion_intent_temp_open_failed", "error": FileAccess.get_open_error()}
+	marker_file.store_string(marker_text)
+	marker_file.flush()
+	var write_error: int = marker_file.get_error()
+	marker_file.close()
+	if write_error != OK:
+		_remove_file_if_present(marker_temp_path)
+		return {"ok": false, "reason": "promotion_intent_temp_write_failed", "error": write_error}
+	if FileAccess.get_file_as_string(marker_temp_path) != marker_text:
+		_remove_file_if_present(marker_temp_path)
+		return {"ok": false, "reason": "promotion_intent_temp_verification_failed"}
+	var rename_error: int = _rename_path(marker_temp_path, marker_path, rename_operation)
+	if rename_error != OK:
+		_remove_file_if_present(marker_temp_path)
+		return {"ok": false, "reason": "promotion_intent_promotion_failed", "error": rename_error}
+	if FileAccess.get_file_as_string(marker_path) != marker_text:
+		return {"ok": false, "reason": "promotion_intent_verification_failed", "recovery_required": true, "path": marker_path}
+	return {"ok": true, "path": marker_path}
+
+
+static func _recover_promotion_intent(path: String, payload_validator: Callable, rename_operation: Callable) -> Dictionary:
+	var marker_path: String = path + PROMOTION_INTENT_SUFFIX
+	var marker_temp_path: String = path + PROMOTION_INTENT_TEMP_SUFFIX
+	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(marker_path)):
+		return {"ok": false, "handled": true, "reason": "promotion_intent_path_is_directory", "recovery_required": true}
+	if not FileAccess.file_exists(marker_path):
+		if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(marker_temp_path)):
+			return {"ok": false, "handled": true, "reason": "promotion_intent_temp_path_is_directory", "recovery_required": true}
+		if not _remove_file_if_present(marker_temp_path):
+			return {"ok": false, "handled": true, "reason": "stale_promotion_intent_temp_could_not_be_removed", "recovery_required": true}
+		return {"ok": true, "handled": false}
+	var marker_text: String = FileAccess.get_file_as_string(marker_path)
+	var parser := JSON.new()
+	var parse_error: int = parser.parse(marker_text)
+	if parse_error != OK or not (parser.data is Dictionary):
+		return {"ok": false, "handled": true, "reason": "promotion_intent_invalid", "recovery_required": true, "marker_path": marker_path}
+	var marker: Dictionary = parser.data
+	var expected_hash: String = str(marker.get("expected_sha256", ""))
+	var previous_hash: String = str(marker.get("previous_sha256", ""))
+	if str(marker.get("format_id", "")) != PROMOTION_INTENT_FORMAT_ID or not _is_integer_value(marker.get("format_version", null)) or int(marker.get("format_version", 0)) != PROMOTION_INTENT_FORMAT_VERSION or not _is_sha256_hex(expected_hash) or not _is_sha256_hex(previous_hash):
+		return {"ok": false, "handled": true, "reason": "promotion_intent_schema_invalid", "recovery_required": true, "marker_path": marker_path}
+	var previous_path: String = path + ".previous"
+	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(path)) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(previous_path)):
+		return {"ok": false, "handled": true, "reason": "promotion_intent_save_path_is_directory", "recovery_required": true}
+	var primary_result: Dictionary = read_valid_file(path, payload_validator)
+	var primary_matches_expected: bool = bool(primary_result.get("ok", false)) and str(primary_result.get("raw_text", "")).sha256_text() == expected_hash
+	var primary_matches_previous: bool = bool(primary_result.get("ok", false)) and str(primary_result.get("raw_text", "")).sha256_text() == previous_hash
+	var previous_exists: bool = FileAccess.file_exists(previous_path)
+	var previous_result: Dictionary = read_valid_file(previous_path, payload_validator) if previous_exists else {"ok": false, "reason": "previous_missing"}
+	var previous_matches_expected: bool = bool(previous_result.get("ok", false)) and str(previous_result.get("raw_text", "")).sha256_text() == previous_hash
+	var archive_path: String = ""
+	if primary_matches_expected:
+		if previous_exists:
+			if previous_matches_expected:
+				if not _remove_file_if_present(previous_path):
+					return {"ok": false, "handled": true, "reason": "verified_promotion_previous_cleanup_failed", "recovery_required": true, "previous_path": previous_path}
+			else:
+				archive_path = _unique_corrupt_archive_path(path)
+				var previous_archive_error: int = _rename_path(previous_path, archive_path, rename_operation)
+				if previous_archive_error != OK:
+					return {"ok": false, "handled": true, "reason": "unexpected_previous_could_not_be_archived", "error": previous_archive_error, "recovery_required": true, "previous_path": previous_path}
+		if not _remove_file_if_present(marker_path):
+			return {"ok": false, "handled": true, "reason": "promotion_intent_cleanup_failed", "recovery_required": true, "marker_path": marker_path}
+		_remove_file_if_present(marker_temp_path)
+		return {"ok": true, "handled": true, "phase": "promotion_committed", "archive_path": archive_path}
+	if primary_matches_previous:
+		if previous_exists:
+			if previous_matches_expected:
+				if not _remove_file_if_present(previous_path):
+					return {"ok": false, "handled": true, "reason": "unpromoted_previous_cleanup_failed", "recovery_required": true, "previous_path": previous_path}
+			else:
+				archive_path = _unique_corrupt_archive_path(path)
+				var stale_previous_archive_error: int = _rename_path(previous_path, archive_path, rename_operation)
+				if stale_previous_archive_error != OK:
+					return {"ok": false, "handled": true, "reason": "unpromoted_previous_archive_failed", "error": stale_previous_archive_error, "recovery_required": true, "previous_path": previous_path}
+		if not _remove_file_if_present(marker_path):
+			return {"ok": false, "handled": true, "reason": "promotion_intent_cleanup_failed", "recovery_required": true, "marker_path": marker_path}
+		_remove_file_if_present(marker_temp_path)
+		return {"ok": true, "handled": true, "phase": "previous_primary_retained", "archive_path": archive_path}
+	if previous_matches_expected:
+		if FileAccess.file_exists(path):
+			archive_path = _unique_corrupt_archive_path(path)
+			var primary_archive_error: int = _rename_path(path, archive_path, rename_operation)
+			if primary_archive_error != OK:
+				return {"ok": false, "handled": true, "reason": "unverified_promoted_primary_could_not_be_archived", "error": primary_archive_error, "recovery_required": true, "primary_path": path, "previous_path": previous_path}
+		if not _remove_file_if_present(marker_path):
+			return {"ok": false, "handled": true, "reason": "promotion_intent_cleanup_failed", "recovery_required": true, "marker_path": marker_path}
+		_remove_file_if_present(marker_temp_path)
+		var recovery_report: Dictionary = recover_interrupted_write(path, payload_validator, rename_operation)
+		if not bool(recovery_report.get("ok", false)):
+			return {"ok": false, "handled": true, "reason": "previous_restore_after_failed_promotion_failed", "recovery_required": true, "recovery_report": recovery_report}
+		return {"ok": true, "handled": true, "phase": "previous_restored_after_failed_promotion", "archive_path": archive_path, "recovery_report": recovery_report}
+	return {"ok": false, "handled": true, "reason": "promotion_intent_has_no_matching_previous", "recovery_required": true, "primary_report": primary_result, "previous_report": previous_result, "previous_path": previous_path}
+
+
+static func _is_sha256_hex(value: String) -> bool:
+	if value.length() != 64:
+		return false
+	for index in range(value.length()):
+		if not "0123456789abcdef".contains(value.substr(index, 1).to_lower()):
+			return false
+	return true
+
+
 static func recover_interrupted_write(path: String, payload_validator: Callable, rename_operation: Callable = Callable()) -> Dictionary:
 	if not _is_supported_save_base_path(path):
 		return {"ok": false, "reason": "unsupported_save_path"}
 	if _has_symlink_in_save_family(path):
 		return {"ok": false, "reason": "path_symlink"}
+	var promotion_intent_report: Dictionary = _recover_promotion_intent(path, payload_validator, rename_operation)
+	if bool(promotion_intent_report.get("handled", false)) or not bool(promotion_intent_report.get("ok", false)):
+		return promotion_intent_report
 	var previous_path: String = path + ".previous"
 	if not FileAccess.file_exists(previous_path):
 		if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(previous_path)):
@@ -428,7 +598,7 @@ static func _canonical_payload_text(payload: Dictionary) -> String:
 
 
 static func _has_symlink_in_save_family(path: String) -> bool:
-	for suffix in ["", ".tmp", ".bak", ".bak.tmp", ".previous", ".restore.tmp"]:
+	for suffix in ["", ".tmp", ".bak", ".bak.tmp", ".previous", ".restore.tmp", PROMOTION_INTENT_SUFFIX, PROMOTION_INTENT_TEMP_SUFFIX]:
 		if _has_symlink_ancestor(ProjectSettings.globalize_path(path + suffix)):
 			return true
 	return false
@@ -466,7 +636,7 @@ static func _is_supported_save_base_path(path: String) -> bool:
 	var relative_path: String = path.substr(7)
 	for component in relative_path.split("/"):
 		var normalized_component: String = component.to_lower()
-		if normalized_component.ends_with(".tmp") or normalized_component.ends_with(".bak") or normalized_component.ends_with(".previous") or normalized_component.contains(".corrupt."):
+		if normalized_component.ends_with(".tmp") or normalized_component.ends_with(".bak") or normalized_component.ends_with(".previous") or normalized_component.ends_with(PROMOTION_INTENT_SUFFIX) or normalized_component.contains(".corrupt."):
 			return false
 	return true
 
