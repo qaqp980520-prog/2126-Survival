@@ -1085,12 +1085,14 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(FileAccess.get_file_as_string(intent_invalid_path) == intent_invalid_previous_text, "malformed intent preserves the original Primary")
 	_expect(FileAccess.file_exists(intent_invalid_path + ".promotion"), "malformed intent remains available for diagnosis")
 	_expect(_write_test_text(intent_invalid_path + ".promotion", intent_invalid_marker_text), "invalid-intent fixture restores the original marker")
+	_expect(_write_test_text(intent_invalid_path + ".tmp", "abandoned write temp"), "invalid-intent fixture leaves an abandoned write temp for retry cleanup")
 	var intent_invalid_retry: Dictionary = SaveStoreScript.recover_interrupted_write(
 		intent_invalid_path,
 		Callable(world, "_validate_world_save_payload")
 	)
 	_expect(bool(intent_invalid_retry.get("ok", false)), "valid restored intent can be retried successfully")
 	_expect(not FileAccess.file_exists(intent_invalid_path + ".promotion"), "successful retry removes the repaired intent marker")
+	_expect(not FileAccess.file_exists(intent_invalid_path + ".tmp"), "successful retry removes the abandoned write temp")
 	_cleanup_save_test_files(intent_invalid_path)
 
 	var recovery_rollback_path: String = "user://production_surface_world_recovery_rollback_test.json"
