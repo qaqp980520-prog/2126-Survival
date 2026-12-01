@@ -404,9 +404,10 @@ static func _recover_promotion_intent(path: String, payload_validator: Callable,
 				var previous_archive_error: int = _rename_path(previous_path, archive_path, rename_operation)
 				if previous_archive_error != OK:
 					return {"ok": false, "handled": true, "reason": "unexpected_previous_could_not_be_archived", "error": previous_archive_error, "recovery_required": true, "previous_path": previous_path}
+		if not _remove_file_if_present(path + ".tmp") or not _remove_file_if_present(marker_temp_path):
+			return {"ok": false, "handled": true, "reason": "promotion_intent_temp_cleanup_failed", "recovery_required": true, "marker_path": marker_path}
 		if not _remove_file_if_present(marker_path):
 			return {"ok": false, "handled": true, "reason": "promotion_intent_cleanup_failed", "recovery_required": true, "marker_path": marker_path}
-		_remove_file_if_present(marker_temp_path)
 		return {"ok": true, "handled": true, "phase": "promotion_committed", "archive_path": archive_path}
 	if primary_matches_previous:
 		if previous_exists:
@@ -418,9 +419,10 @@ static func _recover_promotion_intent(path: String, payload_validator: Callable,
 				var stale_previous_archive_error: int = _rename_path(previous_path, archive_path, rename_operation)
 				if stale_previous_archive_error != OK:
 					return {"ok": false, "handled": true, "reason": "unpromoted_previous_archive_failed", "error": stale_previous_archive_error, "recovery_required": true, "previous_path": previous_path}
+		if not _remove_file_if_present(path + ".tmp") or not _remove_file_if_present(marker_temp_path):
+			return {"ok": false, "handled": true, "reason": "promotion_intent_temp_cleanup_failed", "recovery_required": true, "marker_path": marker_path}
 		if not _remove_file_if_present(marker_path):
 			return {"ok": false, "handled": true, "reason": "promotion_intent_cleanup_failed", "recovery_required": true, "marker_path": marker_path}
-		_remove_file_if_present(marker_temp_path)
 		return {"ok": true, "handled": true, "phase": "previous_primary_retained", "archive_path": archive_path}
 	if previous_matches_expected:
 		if FileAccess.file_exists(path):
@@ -428,9 +430,10 @@ static func _recover_promotion_intent(path: String, payload_validator: Callable,
 			var primary_archive_error: int = _rename_path(path, archive_path, rename_operation)
 			if primary_archive_error != OK:
 				return {"ok": false, "handled": true, "reason": "unverified_promoted_primary_could_not_be_archived", "error": primary_archive_error, "recovery_required": true, "primary_path": path, "previous_path": previous_path}
+		if not _remove_file_if_present(path + ".tmp") or not _remove_file_if_present(marker_temp_path):
+			return {"ok": false, "handled": true, "reason": "promotion_intent_temp_cleanup_failed", "recovery_required": true, "marker_path": marker_path}
 		if not _remove_file_if_present(marker_path):
 			return {"ok": false, "handled": true, "reason": "promotion_intent_cleanup_failed", "recovery_required": true, "marker_path": marker_path}
-		_remove_file_if_present(marker_temp_path)
 		var recovery_report: Dictionary = recover_interrupted_write(path, payload_validator, rename_operation)
 		if not bool(recovery_report.get("ok", false)):
 			return {"ok": false, "handled": true, "reason": "previous_restore_after_failed_promotion_failed", "recovery_required": true, "recovery_report": recovery_report}
@@ -451,6 +454,8 @@ static func _recover_promotion_intent(path: String, payload_validator: Callable,
 			var backup_previous_archive_error: int = _rename_path(previous_path, backup_previous_archive_path, rename_operation)
 			if backup_previous_archive_error != OK:
 				return {"ok": false, "handled": true, "reason": "unverified_previous_could_not_be_archived_before_backup_restore", "error": backup_previous_archive_error, "recovery_required": true}
+		if not _remove_file_if_present(path + ".tmp") or not _remove_file_if_present(marker_temp_path):
+			return {"ok": false, "handled": true, "reason": "promotion_intent_temp_cleanup_failed", "recovery_required": true, "marker_path": marker_path}
 		var backup_recovery_report: Dictionary = promote_backup(path, payload_validator, rename_operation)
 		if not bool(backup_recovery_report.get("ok", false)):
 			return {"ok": false, "handled": true, "reason": "known_good_backup_restore_after_failed_promotion_failed", "recovery_required": true, "backup_recovery_report": backup_recovery_report}
