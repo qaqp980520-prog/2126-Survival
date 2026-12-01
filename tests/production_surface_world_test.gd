@@ -356,6 +356,29 @@ func _test_save_path_symlink_guards() -> void:
 		user_directory.remove(direct_link_name)
 	_cleanup_save_test_files(direct_target)
 
+	var restore_temp_target: String = "user://run513_restore_temp_symlink_target.json"
+	var restore_temp_base: String = "user://run513_restore_temp_symlink_base.json"
+	var restore_temp_link_name: String = "run513_restore_temp_symlink_base.json.restore.tmp"
+	if user_directory.is_link(restore_temp_link_name):
+		user_directory.remove(restore_temp_link_name)
+	_expect(_write_test_text(restore_temp_target, "protected-restore-temp-target-bytes"), "write restore-temp symlink target")
+	var restore_temp_link_error: Error = user_directory.create_link(ProjectSettings.globalize_path(restore_temp_target), restore_temp_link_name)
+	if restore_temp_link_error != OK and OS.get_name() == "Windows":
+		print("SKIP: restore-temp sidecar symlink fixture requires Windows Developer Mode or elevated privileges.")
+		_cleanup_save_test_files(restore_temp_target)
+		return
+	_expect(restore_temp_link_error == OK, "create a .restore.tmp sidecar symlink inside user data")
+	if restore_temp_link_error == OK:
+		var restore_temp_read: Dictionary = SaveStoreScript.read_valid_file(restore_temp_base, Callable(world, "_validate_world_save_payload"))
+		_expect(not bool(restore_temp_read.get("ok", false)) and str(restore_temp_read.get("reason", "")) == "path_symlink", "reader rejects a .restore.tmp sidecar symlink")
+		var restore_temp_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(restore_temp_base, Callable(world, "_validate_world_save_payload"))
+		_expect(not bool(restore_temp_recovery.get("ok", false)) and str(restore_temp_recovery.get("reason", "")) == "path_symlink", "interrupted recovery rejects a .restore.tmp sidecar symlink")
+		var restore_temp_write: Dictionary = SaveStoreScript.write_atomic(restore_temp_base, "{}", Callable(world, "_validate_world_save_payload"))
+		_expect(not bool(restore_temp_write.get("ok", false)) and str(restore_temp_write.get("phase", "")) == "path_symlink", "writer rejects a .restore.tmp sidecar symlink")
+		_expect(FileAccess.get_file_as_string(restore_temp_target) == "protected-restore-temp-target-bytes", ".restore.tmp sidecar rejection preserves target bytes")
+		user_directory.remove(restore_temp_link_name)
+	_cleanup_save_test_files(restore_temp_target)
+
 
 func _inventory_count(item_id: String) -> int:
 	var payload: Dictionary = world.inventory_bridge.call("serialize_inventory")
@@ -892,6 +915,51 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(FileAccess.get_file_as_string(missing_primary_recovery_path) == missing_primary_previous_text, "missing-primary retry restores the original valid Primary bytes")
 	_cleanup_save_test_files(missing_primary_recovery_path)
 
+
+	var restore_verify_failure_path: String = "user://production_surface_world_restore_verify_failure_test.json"
+	_cleanup_save_test_files(restore_verify_failure_path)
+	_expect(bool(world.call("save_game", restore_verify_failure_path)), "restore-verification fixture creates a valid Primary")
+	var restore_verify_previous_text: String = FileAccess.get_file_as_string(restore_verify_failure_path)
+	var restore_verify_stage_error: Error = DirAccess.rename_absolute(
+		ProjectSettings.globalize_path(restore_verify_failure_path),
+		ProjectSettings.globalize_path(restore_verify_failure_path + ".previous")
+	)
+	_expect(restore_verify_stage_error == OK, "restore-verification fixture stages the valid Primary as Previous")
+	var restore_verify_invalid_primary := FileAccess.open(restore_verify_failure_path, FileAccess.WRITE)
+	_expect(restore_verify_invalid_primary != null, "restore-verification fixture creates an invalid Primary")
+	if restore_verify_invalid_primary != null:
+		restore_verify_invalid_primary.store_string("{invalid")
+		restore_verify_invalid_primary.close()
+	_promotion_fail_path = restore_verify_failure_path
+	var restore_verify_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		restore_verify_failure_path,
+		Callable(world, "_validate_world_save_payload"),
+		Callable(self, "_rename_previous_restore_then_corrupt_primary")
+	)
+	var restore_verify_archive_path: String = str(restore_verify_report.get("archive_path", ""))
+	_expect(not bool(restore_verify_report.get("ok", false)), "post-promotion corruption fails Previous restore verification")
+	_expect(str(restore_verify_report.get("reason", "")) == "restored_previous_primary_failed_verification", "post-promotion corruption reports the exact verification failure phase")
+	_expect(bool(restore_verify_report.get("recovery_required", false)), "post-promotion verification failure keeps the recovery barrier required")
+	_expect(not restore_verify_archive_path.is_empty() and FileAccess.file_exists(restore_verify_archive_path), "post-promotion verification failure reports and preserves the archived invalid Primary")
+	_expect(FileAccess.file_exists(restore_verify_failure_path + ".previous"), "post-promotion verification failure retains the original Previous artifact")
+	_expect(FileAccess.get_file_as_string(restore_verify_failure_path + ".previous") == restore_verify_previous_text, "post-promotion verification failure preserves Previous bytes exactly")
+	_expect(FileAccess.file_exists(restore_verify_failure_path), "post-promotion verification failure retains the failed Primary for diagnosis")
+	var restore_verify_corrupt_primary: Dictionary = SaveStoreScript.read_valid_file(
+		restore_verify_failure_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(restore_verify_corrupt_primary.get("ok", false)), "injected post-promotion Primary is rejected by the production validator")
+	_expect(not FileAccess.file_exists(restore_verify_failure_path + ".restore.tmp"), "post-promotion verification failure leaves no stale restore temp")
+	_promotion_fail_path = ""
+	var restore_verify_retry: Dictionary = SaveStoreScript.recover_interrupted_write(
+		restore_verify_failure_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(restore_verify_retry.get("ok", false)), "Previous restore retry succeeds after the post-promotion corruption is removed")
+	_expect(FileAccess.get_file_as_string(restore_verify_failure_path) == restore_verify_previous_text, "verification-failure retry restores the original Previous bytes exactly")
+	_expect(not FileAccess.file_exists(restore_verify_failure_path + ".previous"), "successful verification retry consumes Previous only after Primary validates")
+	_cleanup_save_test_files(restore_verify_failure_path)
+
 	_cleanup_save_test_files(recovery_rollback_path)
 	_cleanup_save_test_files(recovery_double_failure_path)
 
@@ -1118,9 +1186,27 @@ func _rename_fail_primary_promotion(source_absolute: String, destination_absolut
 
 func _rename_fail_previous_restore_and_optional_rollback(source_absolute: String, destination_absolute: String) -> int:
 	var primary_absolute: String = ProjectSettings.globalize_path(_promotion_fail_path)
-	if destination_absolute == primary_absolute and source_absolute.ends_with(".previous"):
+	if destination_absolute == primary_absolute and (source_absolute.ends_with(".previous") or source_absolute.ends_with(".restore.tmp")):
 		return ERR_CANT_CREATE
 	if _recovery_fail_rollback and destination_absolute == primary_absolute and source_absolute.contains(".corrupt."):
 		return ERR_CANT_CREATE
 	return DirAccess.rename_absolute(source_absolute, destination_absolute)
+
+
+func _rename_previous_restore_then_corrupt_primary(source_absolute: String, destination_absolute: String) -> int:
+	var rename_error: int = DirAccess.rename_absolute(source_absolute, destination_absolute)
+	if rename_error != OK:
+		return rename_error
+	var primary_absolute: String = ProjectSettings.globalize_path(_promotion_fail_path)
+	if destination_absolute == primary_absolute and source_absolute.ends_with(".restore.tmp"):
+		var file := FileAccess.open(destination_absolute, FileAccess.WRITE)
+		if file == null:
+			return FileAccess.get_open_error()
+		file.store_string("{injected post-promotion corruption")
+		file.flush()
+		var write_error: int = file.get_error()
+		file.close()
+		if write_error != OK:
+			return write_error
+	return OK
 

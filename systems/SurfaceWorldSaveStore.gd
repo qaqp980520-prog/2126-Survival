@@ -300,18 +300,72 @@ static func recover_interrupted_write(path: String, payload_validator: Callable,
 		if not bool(backup_recovery.get("ok", false)):
 			return {"ok": false, "reason": "verified_backup_recovery_failed", "recovery_required": true, "backup_recovery": backup_recovery}
 		return {"ok": true, "phase": "backup_recovered", "archive_path": invalid_previous_archive, "backup_recovery": backup_recovery}
+	var restore_temp_path: String = path + ".restore.tmp"
+	if not _remove_file_if_present(restore_temp_path):
+		return {
+			"ok": false,
+			"reason": "stale_restore_temp_could_not_be_removed",
+			"recovery_required": true,
+			"previous_path": previous_path,
+			"restore_temp_path": restore_temp_path
+		}
+	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(path)):
+		_remove_file_if_present(restore_temp_path)
+		return {
+			"ok": false,
+			"reason": "primary_path_is_directory",
+			"recovery_required": true,
+			"previous_path": previous_path
+		}
+	var copy_error: int = DirAccess.copy_absolute(
+		ProjectSettings.globalize_path(previous_path),
+		ProjectSettings.globalize_path(restore_temp_path)
+	)
+	if copy_error != OK:
+		var copy_cleanup_succeeded: bool = _remove_file_if_present(restore_temp_path)
+		return {
+			"ok": false,
+			"reason": "previous_restore_copy_failed",
+			"error": copy_error,
+			"recovery_required": true,
+			"previous_path": previous_path,
+			"restore_temp_path": restore_temp_path,
+			"restore_temp_cleanup_succeeded": copy_cleanup_succeeded
+		}
+	var verified_restore_temp: Dictionary = read_valid_file(restore_temp_path, payload_validator)
+	if not bool(verified_restore_temp.get("ok", false)) or str(verified_restore_temp.get("raw_text", "")) != str(previous_result.get("raw_text", "")):
+		var verify_cleanup_succeeded: bool = _remove_file_if_present(restore_temp_path)
+		return {
+			"ok": false,
+			"reason": "previous_restore_copy_verification_failed",
+			"recovery_required": true,
+			"previous_path": previous_path,
+			"restore_temp_path": restore_temp_path,
+			"restore_temp_cleanup_succeeded": verify_cleanup_succeeded,
+			"verification_report": verified_restore_temp
+		}
 	var archive_path: String = ""
 	if FileAccess.file_exists(path):
 		archive_path = _unique_corrupt_archive_path(path)
 		var archive_error: int = _rename_path(path, archive_path, rename_operation)
 		if archive_error != OK:
-			return {"ok": false, "reason": "invalid_primary_could_not_be_archived", "error": archive_error}
-	var restore_error: int = _rename_path(previous_path, path, rename_operation)
+			var archive_cleanup_succeeded: bool = _remove_file_if_present(restore_temp_path)
+			return {
+				"ok": false,
+				"reason": "invalid_primary_could_not_be_archived",
+				"error": archive_error,
+				"recovery_required": true,
+				"previous_path": previous_path,
+				"restore_temp_path": restore_temp_path,
+				"restore_temp_cleanup_succeeded": archive_cleanup_succeeded
+			}
+	var restore_error: int = _rename_path(restore_temp_path, path, rename_operation)
 	if restore_error != OK:
 		var rollback_error: int = OK
 		var rollback_attempted: bool = not archive_path.is_empty()
 		if rollback_attempted:
 			rollback_error = _rename_path(archive_path, path, rename_operation)
+		var restore_temp_cleanup_succeeded: bool = _remove_file_if_present(restore_temp_path)
 		return {
 			"ok": false,
 			"reason": "previous_primary_restore_failed",
@@ -320,12 +374,31 @@ static func recover_interrupted_write(path: String, payload_validator: Callable,
 			"rollback_attempted": rollback_attempted,
 			"rollback_error": rollback_error,
 			"archive_path": archive_path,
-			"previous_path": previous_path
+			"previous_path": previous_path,
+			"restore_temp_path": restore_temp_path,
+			"restore_temp_cleanup_succeeded": restore_temp_cleanup_succeeded
 		}
 	var verified_primary: Dictionary = read_valid_file(path, payload_validator)
-	if not bool(verified_primary.get("ok", false)):
-		return {"ok": false, "reason": "restored_previous_primary_failed_verification", "recovery_required": true}
-	return {"ok": true, "phase": "previous_primary_restored", "archive_path": archive_path}
+	if not bool(verified_primary.get("ok", false)) or str(verified_primary.get("raw_text", "")) != str(previous_result.get("raw_text", "")):
+		return {
+			"ok": false,
+			"reason": "restored_previous_primary_failed_verification",
+			"recovery_required": true,
+			"archive_path": archive_path,
+			"previous_path": previous_path,
+			"primary_path": path,
+			"restore_temp_path": restore_temp_path,
+			"verification_report": verified_primary
+		}
+	var previous_cleanup_succeeded: bool = _remove_file_if_present(previous_path)
+	return {
+		"ok": true,
+		"phase": "previous_primary_restored",
+		"archive_path": archive_path,
+		"previous_path": previous_path if not previous_cleanup_succeeded else "",
+		"warning": "" if previous_cleanup_succeeded else "restored_previous_cleanup_failed"
+	}
+
 
 static func _is_integer_value(value: Variant) -> bool:
 	if not (value is int or value is float):
