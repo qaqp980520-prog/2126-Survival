@@ -1016,6 +1016,83 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(bool(intent_backup_verified.get("ok", false)) and str(intent_backup_verified.get("raw_text", "")) == intent_backup_previous_text, "Backup fallback keeps the verified Backup intact")
 	_cleanup_save_test_files(intent_backup_fallback_path)
 
+	var intent_committed_path: String = "user://production_surface_world_promotion_intent_committed_test.json"
+	_cleanup_save_test_files(intent_committed_path)
+	var intent_committed_payload: Dictionary = world.call("serialize_stream_state")
+	var intent_committed_initial: Dictionary = SaveStoreScript.build_envelope(intent_committed_payload, now_unix + 28)
+	var intent_committed_initial_report: Dictionary = SaveStoreScript.write_atomic(
+		intent_committed_path,
+		SaveStoreScript.encode_envelope(intent_committed_initial),
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(intent_committed_initial_report.get("ok", false)), "committed-intent fixture creates an initial Primary")
+	var intent_committed_previous_text: String = FileAccess.get_file_as_string(intent_committed_path)
+	var intent_committed_candidate: Dictionary = SaveStoreScript.build_envelope(intent_committed_payload, now_unix + 29)
+	var intent_committed_candidate_text: String = SaveStoreScript.encode_envelope(intent_committed_candidate)
+	var intent_committed_marker_report: Dictionary = SaveStoreScript._write_promotion_intent(
+		intent_committed_path,
+		intent_committed_candidate_text,
+		intent_committed_previous_text,
+		Callable()
+	)
+	_expect(bool(intent_committed_marker_report.get("ok", false)), "committed-intent fixture writes a verified transaction marker")
+	_expect(DirAccess.rename_absolute(
+		ProjectSettings.globalize_path(intent_committed_path),
+		ProjectSettings.globalize_path(intent_committed_path + ".previous")
+	) == OK, "committed-intent fixture stages the last known-good Primary")
+	_expect(_write_test_text(intent_committed_path, intent_committed_candidate_text), "committed-intent fixture promotes the expected Primary")
+	_expect(_write_test_text(intent_committed_path + ".tmp", "stale pre-promotion temp"), "committed-intent fixture leaves a stale temp from the interrupted transaction")
+	var intent_committed_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(
+		intent_committed_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(intent_committed_recovery.get("ok", false)) and str(intent_committed_recovery.get("phase", "")) == "promotion_committed", "recovery recognizes the exact expected Primary as committed")
+	_expect(FileAccess.get_file_as_string(intent_committed_path) == intent_committed_candidate_text, "committed-intent recovery preserves the verified new Primary")
+	_expect(not FileAccess.file_exists(intent_committed_path + ".previous"), "committed-intent recovery retires Previous after exact Primary verification")
+	_expect(not FileAccess.file_exists(intent_committed_path + ".promotion"), "committed-intent recovery removes the resolved marker")
+	_expect(not FileAccess.file_exists(intent_committed_path + ".tmp"), "committed-intent recovery removes the stale write temp")
+	_cleanup_save_test_files(intent_committed_path)
+
+	var intent_invalid_path: String = "user://production_surface_world_promotion_intent_invalid_test.json"
+	_cleanup_save_test_files(intent_invalid_path)
+	var intent_invalid_payload: Dictionary = world.call("serialize_stream_state")
+	var intent_invalid_initial: Dictionary = SaveStoreScript.build_envelope(intent_invalid_payload, now_unix + 30)
+	var intent_invalid_initial_report: Dictionary = SaveStoreScript.write_atomic(
+		intent_invalid_path,
+		SaveStoreScript.encode_envelope(intent_invalid_initial),
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(intent_invalid_initial_report.get("ok", false)), "invalid-intent fixture creates an initial Primary")
+	var intent_invalid_previous_text: String = FileAccess.get_file_as_string(intent_invalid_path)
+	var intent_invalid_candidate: Dictionary = SaveStoreScript.build_envelope(intent_invalid_payload, now_unix + 31)
+	_promotion_fail_path = intent_invalid_path
+	var intent_invalid_stage_report: Dictionary = SaveStoreScript.write_atomic(
+		intent_invalid_path,
+		SaveStoreScript.encode_envelope(intent_invalid_candidate),
+		Callable(world, "_validate_world_save_payload"),
+		Callable(self, "_rename_fail_primary_stage")
+	)
+	_expect(not bool(intent_invalid_stage_report.get("ok", false)) and bool(intent_invalid_stage_report.get("recovery_required", false)), "invalid-intent fixture leaves a pending promotion transaction")
+	_promotion_fail_path = ""
+	var intent_invalid_marker_text: String = FileAccess.get_file_as_string(intent_invalid_path + ".promotion")
+	_expect(not intent_invalid_marker_text.is_empty(), "invalid-intent fixture captures the original marker")
+	_expect(_write_test_text(intent_invalid_path + ".promotion", "{invalid"), "invalid-intent fixture corrupts the marker")
+	var intent_invalid_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(
+		intent_invalid_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(not bool(intent_invalid_recovery.get("ok", false)) and str(intent_invalid_recovery.get("reason", "")) == "promotion_intent_invalid" and bool(intent_invalid_recovery.get("recovery_required", false)), "malformed promotion intent fails closed")
+	_expect(FileAccess.get_file_as_string(intent_invalid_path) == intent_invalid_previous_text, "malformed intent preserves the original Primary")
+	_expect(FileAccess.file_exists(intent_invalid_path + ".promotion"), "malformed intent remains available for diagnosis")
+	_expect(_write_test_text(intent_invalid_path + ".promotion", intent_invalid_marker_text), "invalid-intent fixture restores the original marker")
+	var intent_invalid_retry: Dictionary = SaveStoreScript.recover_interrupted_write(
+		intent_invalid_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(intent_invalid_retry.get("ok", false)), "valid restored intent can be retried successfully")
+	_expect(not FileAccess.file_exists(intent_invalid_path + ".promotion"), "successful retry removes the repaired intent marker")
+	_cleanup_save_test_files(intent_invalid_path)
+
 	var recovery_rollback_path: String = "user://production_surface_world_recovery_rollback_test.json"
 	_cleanup_save_test_files(recovery_rollback_path)
 	_expect(bool(world.call("save_game", recovery_rollback_path)), "recovery-rollback fixture creates a valid primary")
