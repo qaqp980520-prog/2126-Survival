@@ -17,6 +17,7 @@ Target: `systems/SurfaceWorldSaveStore.gd`.
 - During recovery, accept the new Primary only when it validates and its SHA-256 matches the recorded expected text.
 - If the Primary instead matches the previous hash, retain the old Primary and resolve the unstarted/rolled-back transaction.
 - If the Primary is missing, invalid, or valid-but-different while `.previous` still matches the recorded previous hash, archive the unverified Primary, remove the intent, and delegate to the existing verified Previous restore path.
+- If `.previous` is unavailable, use `.bak` only when it validates and matches the recorded previous hash; otherwise fail closed.
 - Fail closed and retain the intent if neither the expected Primary nor the known-good Previous can be proven.
 - Remove the intent only after the transaction is resolved.
 - Include both promotion-intent paths in save-family symlink checks and reserved base-path rejection; clean an orphaned intent temp only when no committed intent exists.
@@ -37,7 +38,7 @@ New cases verify:
 6. `.promotion` and `.promotion.tmp` symlink sidecars are rejected by readers and writers without modifying their targets.
 7. Both new sidecars are rejected as save-family base paths and removed by test cleanup.
 
-The change adds 14 recovery/staging assertions and 6 sidecar-symlink assertions.
+The change adds 22 recovery/staging assertions, 9 sidecar-symlink assertions, and 14 reserved-base-path assertions (45 new assertions total).
 
 ## Files and Dependencies
 
