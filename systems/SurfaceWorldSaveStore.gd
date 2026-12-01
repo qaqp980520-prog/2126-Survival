@@ -420,10 +420,13 @@ static func _recover_promotion_intent(path: String, payload_validator: Callable,
 	var has_previous_hash: bool = not previous_hash.is_empty()
 	if not marker.has("expected_sha256") or not marker.has("previous_sha256"):
 		return {"ok": false, "handled": true, "reason": "promotion_intent_schema_invalid", "recovery_required": true, "marker_path": marker_path}
-	var marker_version: int = int(marker.get("format_version", 0))
+	var marker_version_value: Variant = marker.get("format_version", null)
+	if not _is_integer_value(marker_version_value):
+		return {"ok": false, "handled": true, "reason": "promotion_intent_schema_invalid", "recovery_required": true, "marker_path": marker_path}
+	var marker_version: int = int(marker_version_value)
 	var is_legacy_marker: bool = marker_version == PROMOTION_INTENT_LEGACY_FORMAT_VERSION
 	var is_current_marker: bool = marker_version == PROMOTION_INTENT_FORMAT_VERSION
-	if str(marker.get("format_id", "")) != PROMOTION_INTENT_FORMAT_ID or not _is_integer_value(marker.get("format_version", null)) or not (is_legacy_marker or is_current_marker) or not _is_sha256_hex(expected_hash) or (is_legacy_marker and not has_previous_hash) or (has_previous_hash and not _is_sha256_hex(previous_hash)):
+	if str(marker.get("format_id", "")) != PROMOTION_INTENT_FORMAT_ID or not (is_legacy_marker or is_current_marker) or not _is_sha256_hex(expected_hash) or (is_legacy_marker and not has_previous_hash) or (has_previous_hash and not _is_sha256_hex(previous_hash)):
 		return {"ok": false, "handled": true, "reason": "promotion_intent_schema_invalid", "recovery_required": true, "marker_path": marker_path}
 	var previous_path: String = path + ".previous"
 	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(path)) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(previous_path)):
