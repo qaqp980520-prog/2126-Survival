@@ -234,7 +234,7 @@ func _spawn_entity_visuals(cell_root: Node3D, cell: Vector2i, north_open: bool) 
 		cell_root.add_child(entity_root)
 
 func _add_static_box(parent: Node3D, object_name: String, box_position: Vector3, box_size: Vector3, material: Material, with_collision: bool) -> void:
-	if DisplayServer.get_name() != "headless":
+	if not _is_headless():
 		var mesh_instance := MeshInstance3D.new()
 		mesh_instance.name = object_name + "Mesh"
 		var mesh := BoxMesh.new()
