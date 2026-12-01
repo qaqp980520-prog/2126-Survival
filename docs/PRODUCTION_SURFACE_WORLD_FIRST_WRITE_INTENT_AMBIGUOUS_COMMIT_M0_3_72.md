@@ -19,7 +19,7 @@ Target: systems/SurfaceWorldSaveStore.gd, _write_promotion_intent() and the exis
 
 Target: tests/production_surface_world_test.gd.
 
-Adds 11 deterministic assertions for an ambiguous marker commit:
+Adds 13 deterministic assertions for an ambiguous marker commit:
 
 1. A fault-injection callback performs the marker rename successfully and then returns an error.
 2. The write reports promotion_intent_promotion_failed_with_marker_present and recovery_required=true.
