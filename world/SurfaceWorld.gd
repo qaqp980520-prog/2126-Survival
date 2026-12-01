@@ -573,6 +573,8 @@ func _interact_current_target() -> Dictionary:
 			"ok": activated,
 			"action": "portal_entered" if activated else "portal_transition_failed",
 			"portal_id": int(portal.get("portal_id")),
+			"destination_level": str(transition_result.get("destination_level", "")),
+			"backrooms_seed": int(transition_result.get("backrooms_seed", -1)),
 			"reason": str(transition_result.get("reason", ""))
 		}
 	return _interact_nearest_crop_plot()
