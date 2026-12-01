@@ -417,6 +417,8 @@ static func _recover_promotion_intent(path: String, payload_validator: Callable,
 	var expected_hash: String = str(marker.get("expected_sha256", ""))
 	var previous_hash: String = str(marker.get("previous_sha256", ""))
 	var has_previous_hash: bool = not previous_hash.is_empty()
+	if not marker.has("expected_sha256") or not marker.has("previous_sha256"):
+		return {"ok": false, "handled": true, "reason": "promotion_intent_schema_invalid", "recovery_required": true, "marker_path": marker_path}
 	if str(marker.get("format_id", "")) != PROMOTION_INTENT_FORMAT_ID or not _is_integer_value(marker.get("format_version", null)) or int(marker.get("format_version", 0)) != PROMOTION_INTENT_FORMAT_VERSION or not _is_sha256_hex(expected_hash) or (has_previous_hash and not _is_sha256_hex(previous_hash)):
 		return {"ok": false, "handled": true, "reason": "promotion_intent_schema_invalid", "recovery_required": true, "marker_path": marker_path}
 	var previous_path: String = path + ".previous"
