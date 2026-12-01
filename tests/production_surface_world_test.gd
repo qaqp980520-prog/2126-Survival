@@ -274,6 +274,8 @@ func _test_reserved_save_base_paths() -> void:
 		"user://run454_reserved_primary.bak.tmp",
 		"user://run454_reserved_primary.previous",
 		"user://run454_reserved_primary.restore.tmp",
+		"user://run454_reserved_primary.promotion",
+		"user://run454_reserved_primary.promotion.tmp",
 		"user://run454_reserved_primary.corrupt.123",
 		"user://run454_reserved_primary.BAK",
 		"user://run454_reserved_primary.TMP",
@@ -378,6 +380,27 @@ func _test_save_path_symlink_guards() -> void:
 		_expect(FileAccess.get_file_as_string(restore_temp_target) == "protected-restore-temp-target-bytes", ".restore.tmp sidecar rejection preserves target bytes")
 		user_directory.remove(restore_temp_link_name)
 	_cleanup_save_test_files(restore_temp_target)
+
+	var promotion_target: String = "user://run516_promotion_intent_symlink_target.json"
+	var promotion_base: String = "user://run516_promotion_intent_symlink_base.json"
+	_expect(_write_test_text(promotion_target, "protected-promotion-intent-target-bytes"), "write promotion-intent sidecar symlink target")
+	for suffix in [".promotion", ".promotion.tmp"]:
+		var promotion_link_name: String = promotion_base.get_file() + suffix
+		if user_directory.is_link(promotion_link_name):
+			user_directory.remove(promotion_link_name)
+		var promotion_link_error: Error = user_directory.create_link(ProjectSettings.globalize_path(promotion_target), promotion_link_name)
+		if promotion_link_error != OK and OS.get_name() == "Windows":
+			print("SKIP: promotion-intent sidecar symlink fixture requires Windows Developer Mode or elevated privileges.")
+			break
+		_expect(promotion_link_error == OK, "create promotion-intent sidecar symlink: " + suffix)
+		if promotion_link_error == OK:
+			var promotion_read: Dictionary = SaveStoreScript.read_valid_file(promotion_base, Callable(world, "_validate_world_save_payload"))
+			_expect(not bool(promotion_read.get("ok", false)) and str(promotion_read.get("reason", "")) == "path_symlink", "reader rejects promotion-intent sidecar symlink: " + suffix)
+			var promotion_write: Dictionary = SaveStoreScript.write_atomic(promotion_base, "{}", Callable(world, "_validate_world_save_payload"))
+			_expect(not bool(promotion_write.get("ok", false)) and str(promotion_write.get("phase", "")) == "path_symlink", "writer rejects promotion-intent sidecar symlink: " + suffix)
+			_expect(FileAccess.get_file_as_string(promotion_target) == "protected-promotion-intent-target-bytes", "promotion-intent sidecar rejection preserves target bytes: " + suffix)
+			user_directory.remove(promotion_link_name)
+	_cleanup_save_test_files(promotion_target)
 
 
 func _inventory_count(item_id: String) -> int:
@@ -904,8 +927,55 @@ func _test_durable_save_load(now_unix: int) -> void:
 	)
 	_expect(bool(valid_mismatch_backup.get("ok", false)) and str(valid_mismatch_backup.get("raw_text", "")) == valid_mismatch_previous_text, "valid-but-different Primary retains the verified Backup text exactly")
 	_expect(not FileAccess.file_exists(valid_mismatch_path + ".tmp"), "valid-but-different Primary leaves no stale write temp")
+	_expect(bool(valid_mismatch_report.get("recovery_required", false)), "valid-but-different promotion leaves a recovery requirement")
+	_expect(FileAccess.file_exists(valid_mismatch_path + ".promotion"), "valid-but-different promotion leaves a persistent intent marker")
 	_promotion_fail_path = ""
+	var valid_mismatch_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(
+		valid_mismatch_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(valid_mismatch_recovery.get("ok", false)), "recovery retry honors the intent marker instead of accepting a different valid Primary")
+	_expect(FileAccess.get_file_as_string(valid_mismatch_path) == valid_mismatch_previous_text, "intent recovery restores the exact last known-good Primary")
+	_expect(not FileAccess.file_exists(valid_mismatch_path + ".previous"), "intent recovery retires Previous only after restored Primary verifies")
+	_expect(not FileAccess.file_exists(valid_mismatch_path + ".promotion"), "intent recovery removes the marker only after successful restoration")
+	var valid_mismatch_recovered_backup: Dictionary = SaveStoreScript.read_valid_file(
+		valid_mismatch_path + ".bak",
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(valid_mismatch_recovered_backup.get("ok", false)) and str(valid_mismatch_recovered_backup.get("raw_text", "")) == valid_mismatch_previous_text, "intent recovery preserves the known-good Backup byte-for-byte")
 	_cleanup_save_test_files(valid_mismatch_path)
+
+	var intent_stage_path: String = "user://production_surface_world_promotion_intent_stage_test.json"
+	_cleanup_save_test_files(intent_stage_path)
+	var intent_stage_payload: Dictionary = world.call("serialize_stream_state")
+	var intent_stage_initial: Dictionary = SaveStoreScript.build_envelope(intent_stage_payload, now_unix + 24)
+	var intent_stage_initial_report: Dictionary = SaveStoreScript.write_atomic(
+		intent_stage_path,
+		SaveStoreScript.encode_envelope(intent_stage_initial),
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(intent_stage_initial_report.get("ok", false)), "promotion-intent stage fixture creates an initial Primary")
+	var intent_stage_previous_text: String = FileAccess.get_file_as_string(intent_stage_path)
+	var intent_stage_candidate: Dictionary = SaveStoreScript.build_envelope(intent_stage_payload, now_unix + 25)
+	_promotion_fail_path = intent_stage_path
+	var intent_stage_failure: Dictionary = SaveStoreScript.write_atomic(
+		intent_stage_path,
+		SaveStoreScript.encode_envelope(intent_stage_candidate),
+		Callable(world, "_validate_world_save_payload"),
+		Callable(self, "_rename_fail_primary_stage")
+	)
+	_expect(not bool(intent_stage_failure.get("ok", false)) and bool(intent_stage_failure.get("recovery_required", false)), "failed Primary staging retains a recoverable promotion intent")
+	_expect(FileAccess.file_exists(intent_stage_path + ".promotion"), "promotion intent exists before Primary staging begins")
+	_expect(FileAccess.get_file_as_string(intent_stage_path) == intent_stage_previous_text, "failed staging leaves the original Primary untouched")
+	_promotion_fail_path = ""
+	var intent_stage_retry: Dictionary = SaveStoreScript.recover_interrupted_write(
+		intent_stage_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(intent_stage_retry.get("ok", false)), "pre-promotion intent is safely cleared when the original Primary remains intact")
+	_expect(FileAccess.get_file_as_string(intent_stage_path) == intent_stage_previous_text, "pre-promotion recovery preserves the original Primary bytes")
+	_expect(not FileAccess.file_exists(intent_stage_path + ".promotion"), "pre-promotion recovery removes the resolved intent marker")
+	_cleanup_save_test_files(intent_stage_path)
 
 	var recovery_rollback_path: String = "user://production_surface_world_recovery_rollback_test.json"
 	_cleanup_save_test_files(recovery_rollback_path)
@@ -1255,7 +1325,7 @@ func _write_test_text(path: String, content: String) -> bool:
 	return success
 
 func _cleanup_save_test_files(path: String) -> void:
-	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp", ".promotion", ".promotion.tmp"]:
 		var candidate: String = path + suffix
 		if FileAccess.file_exists(candidate):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(candidate))
@@ -1273,6 +1343,12 @@ func _rename_fail_primary_and_rollback(source_absolute: String, destination_abso
 		return ERR_CANT_CREATE
 	return DirAccess.rename_absolute(source_absolute, destination_absolute)
 
+
+func _rename_fail_primary_stage(source_absolute: String, destination_absolute: String) -> int:
+	var primary_absolute: String = ProjectSettings.globalize_path(_promotion_fail_path)
+	if source_absolute == primary_absolute and destination_absolute == primary_absolute + ".previous":
+		return ERR_CANT_CREATE
+	return DirAccess.rename_absolute(source_absolute, destination_absolute)
 
 func _rename_fail_primary_promotion(source_absolute: String, destination_absolute: String) -> int:
 	var primary_absolute: String = ProjectSettings.globalize_path(_promotion_fail_path)
