@@ -12,6 +12,7 @@ Target: `systems/SurfaceWorldSaveStore.gd`.
 
 - Write a promotion intent format version 2 for every write transaction, including first-ever saves.
 - Continue accepting legacy version 1 markers only when they contain a valid non-empty previous digest; version 1 cannot represent a first-write transaction.
+- Reject non-numeric marker versions before integer conversion.
 - Encode `previous_sha256` as an empty string only when no known-good Primary or Backup exists; the expected candidate SHA-256 remains mandatory.
 - For transactions without a known-good previous save, copy the verified candidate to the existing `.restore.tmp` sidecar before committing the intent and before promoting `.tmp`.
 - Verify the retained candidate with the production payload validator and exact raw-text equality.
@@ -26,19 +27,22 @@ The existing `.restore.tmp` sidecar is reused; no new path family, save envelope
 
 Target: `tests/production_surface_world_test.gd`.
 
-New first-ever-save cases verify:
+New first-ever-save and compatibility cases verify:
 
 1. A save path starts with no Primary, Backup, or Previous.
 2. A valid-but-different post-promotion Primary is rejected.
 3. The persistent intent records the expected digest and an explicitly empty previous digest.
 4. A missing `previous_sha256` field is rejected as malformed rather than interpreted as a first-write marker.
-5. A parseable but hash-mismatched candidate fails closed and is preserved for diagnosis.
-6. A missing candidate fails closed while the promotion intent remains.
-4. The exact verified candidate remains in `.restore.tmp`.
-5. A one-shot recovery rename failure retains the marker and candidate.
-6. A subsequent retry restores the exact original candidate bytes.
-7. Successful recovery removes the candidate and marker only after Primary verification.
-8. A normal first-ever save cleans up both temporary sidecars after successful verification.
+5. A version 1 marker with an empty previous digest is rejected.
+6. A legacy version 1 marker with a valid non-empty previous digest remains recoverable.
+7. A non-numeric marker version fails closed before integer conversion.
+8. A parseable but hash-mismatched candidate fails closed and is preserved for diagnosis.
+9. A missing candidate fails closed while the promotion intent remains.
+10. The exact verified candidate remains in `.restore.tmp`.
+11. A one-shot recovery rename failure retains the marker and candidate.
+12. A subsequent retry restores the exact original candidate bytes.
+13. Successful recovery removes the candidate and marker only after Primary verification.
+14. A normal first-ever save cleans up both temporary sidecars after successful verification.
 
 ## Files and Dependencies
 
