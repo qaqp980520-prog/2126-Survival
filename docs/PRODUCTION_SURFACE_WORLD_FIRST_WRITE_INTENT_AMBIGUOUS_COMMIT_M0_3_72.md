@@ -30,6 +30,21 @@ Adds 13 deterministic assertions for an ambiguous marker commit:
 
 This is a deterministic fault-injection test of an ambiguous operation result. It does not claim that the native rename API normally returns an error after a successful rename.
 
+## Additional marker-destination directory obstruction regression
+
+The same first-write transaction now has a separate regression for a destination obstruction race: the injected rename adapter creates a directory at the `.promotion` destination and returns an error instead of committing the marker file.
+
+The test verifies that:
+
+- The writer reports an ambiguous marker-present outcome and keeps `recovery_required=true`.
+- The directory is not misreported as a valid marker file.
+- The verified `.restore.tmp` candidate and `.promotion.tmp` marker temp remain available; Primary is not promoted.
+- Recovery fails closed with `promotion_intent_path_is_directory` while the obstruction exists.
+- After the obstruction is removed, recovery does not invent a committed transaction; the next write performs stale-sidecar cleanup and succeeds with exact Primary bytes.
+- All first-write sidecars are removed only after the retried Primary verifies.
+
+This is a deterministic test of a path-obstruction race. It does not claim that a normal native rename creates a directory or that this test proves power-loss durability.
+
 ## Files and dependencies
 
 - systems/SurfaceWorldSaveStore.gd
