@@ -7,7 +7,8 @@ const FORMAT_ID: String = "2126.surface_world"
 const FORMAT_VERSION: int = 1
 const MAX_SAVE_BYTES: int = 16 * 1024 * 1024
 const PROMOTION_INTENT_FORMAT_ID: String = "2126.surface_world.promotion_intent"
-const PROMOTION_INTENT_FORMAT_VERSION: int = 1
+const PROMOTION_INTENT_LEGACY_FORMAT_VERSION: int = 1
+const PROMOTION_INTENT_FORMAT_VERSION: int = 2
 const PROMOTION_INTENT_SUFFIX: String = ".promotion"
 const PROMOTION_INTENT_TEMP_SUFFIX: String = ".promotion.tmp"
 
@@ -419,7 +420,10 @@ static func _recover_promotion_intent(path: String, payload_validator: Callable,
 	var has_previous_hash: bool = not previous_hash.is_empty()
 	if not marker.has("expected_sha256") or not marker.has("previous_sha256"):
 		return {"ok": false, "handled": true, "reason": "promotion_intent_schema_invalid", "recovery_required": true, "marker_path": marker_path}
-	if str(marker.get("format_id", "")) != PROMOTION_INTENT_FORMAT_ID or not _is_integer_value(marker.get("format_version", null)) or int(marker.get("format_version", 0)) != PROMOTION_INTENT_FORMAT_VERSION or not _is_sha256_hex(expected_hash) or (has_previous_hash and not _is_sha256_hex(previous_hash)):
+	var marker_version: int = int(marker.get("format_version", 0))
+	var is_legacy_marker: bool = marker_version == PROMOTION_INTENT_LEGACY_FORMAT_VERSION
+	var is_current_marker: bool = marker_version == PROMOTION_INTENT_FORMAT_VERSION
+	if str(marker.get("format_id", "")) != PROMOTION_INTENT_FORMAT_ID or not _is_integer_value(marker.get("format_version", null)) or not (is_legacy_marker or is_current_marker) or not _is_sha256_hex(expected_hash) or (is_legacy_marker and not has_previous_hash) or (has_previous_hash and not _is_sha256_hex(previous_hash)):
 		return {"ok": false, "handled": true, "reason": "promotion_intent_schema_invalid", "recovery_required": true, "marker_path": marker_path}
 	var previous_path: String = path + ".previous"
 	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(path)) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(previous_path)):
