@@ -977,6 +977,43 @@ func _test_durable_save_load(now_unix: int) -> void:
 	_expect(not FileAccess.file_exists(intent_stage_path + ".promotion"), "pre-promotion recovery removes the resolved intent marker")
 	_cleanup_save_test_files(intent_stage_path)
 
+	var intent_backup_fallback_path: String = "user://production_surface_world_promotion_intent_backup_fallback_test.json"
+	_cleanup_save_test_files(intent_backup_fallback_path)
+	var intent_backup_payload: Dictionary = world.call("serialize_stream_state")
+	var intent_backup_initial: Dictionary = SaveStoreScript.build_envelope(intent_backup_payload, now_unix + 26)
+	var intent_backup_initial_report: Dictionary = SaveStoreScript.write_atomic(
+		intent_backup_fallback_path,
+		SaveStoreScript.encode_envelope(intent_backup_initial),
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(intent_backup_initial_report.get("ok", false)), "promotion-intent backup fallback fixture creates an initial Primary")
+	var intent_backup_previous_text: String = FileAccess.get_file_as_string(intent_backup_fallback_path)
+	var intent_backup_candidate: Dictionary = SaveStoreScript.build_envelope(intent_backup_payload, now_unix + 27)
+	_promotion_fail_path = intent_backup_fallback_path
+	var intent_backup_failure: Dictionary = SaveStoreScript.write_atomic(
+		intent_backup_fallback_path,
+		SaveStoreScript.encode_envelope(intent_backup_candidate),
+		Callable(world, "_validate_world_save_payload"),
+		Callable(self, "_rename_new_primary_then_change_saved_at")
+	)
+	_expect(not bool(intent_backup_failure.get("ok", false)) and bool(intent_backup_failure.get("recovery_required", false)), "valid-but-different promotion creates a recoverable intent for Backup fallback")
+	_expect(FileAccess.file_exists(intent_backup_fallback_path + ".bak") and FileAccess.file_exists(intent_backup_fallback_path + ".previous"), "Backup fallback fixture retains both known-good sidecars")
+	_expect(DirAccess.remove_absolute(ProjectSettings.globalize_path(intent_backup_fallback_path + ".previous")) == OK, "simulate loss of Previous while retaining the verified Backup")
+	_promotion_fail_path = ""
+	var intent_backup_recovery: Dictionary = SaveStoreScript.recover_interrupted_write(
+		intent_backup_fallback_path,
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(intent_backup_recovery.get("ok", false)), "promotion intent restores from the hash-matched Backup when Previous is unavailable")
+	_expect(FileAccess.get_file_as_string(intent_backup_fallback_path) == intent_backup_previous_text, "Backup fallback restores the exact last known-good Primary")
+	_expect(not FileAccess.file_exists(intent_backup_fallback_path + ".promotion"), "Backup fallback removes the intent only after Primary verification")
+	var intent_backup_verified: Dictionary = SaveStoreScript.read_valid_file(
+		intent_backup_fallback_path + ".bak",
+		Callable(world, "_validate_world_save_payload")
+	)
+	_expect(bool(intent_backup_verified.get("ok", false)) and str(intent_backup_verified.get("raw_text", "")) == intent_backup_previous_text, "Backup fallback keeps the verified Backup intact")
+	_cleanup_save_test_files(intent_backup_fallback_path)
+
 	var recovery_rollback_path: String = "user://production_surface_world_recovery_rollback_test.json"
 	_cleanup_save_test_files(recovery_rollback_path)
 	_expect(bool(world.call("save_game", recovery_rollback_path)), "recovery-rollback fixture creates a valid primary")
