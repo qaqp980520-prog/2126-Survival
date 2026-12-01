@@ -218,7 +218,9 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 			"recovery_required": bool(intent_report.get("recovery_required", false)),
 			"promotion_intent_path": str(intent_report.get("path", path + PROMOTION_INTENT_SUFFIX)),
 			"first_write_candidate_path": first_write_candidate_path,
-			"first_write_candidate_cleanup_succeeded": first_write_candidate_cleanup_succeeded
+			"first_write_candidate_cleanup_succeeded": first_write_candidate_cleanup_succeeded,
+			"marker_matches_expected": bool(intent_report.get("marker_matches_expected", false)),
+			"marker_validation": intent_report.get("marker_validation", {})
 		}
 	promotion_intent_path = str(intent_report.get("path", path + PROMOTION_INTENT_SUFFIX))
 	if primary_exists:
