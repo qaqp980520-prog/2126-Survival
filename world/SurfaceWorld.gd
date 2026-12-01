@@ -308,6 +308,7 @@ func _on_touch_deeper_pressed() -> void:
 func _on_touch_return_pressed() -> void:
 	if _backrooms_portal_controller != null:
 		var result: Dictionary = _backrooms_portal_controller.call("return_to_surface")
+		_camera_interaction_target_cache.clear()
 		_world_object_action_message = "Returned to SurfaceWorld." if bool(result.get("ok", false)) else "Backrooms return failed: %s." % str(result.get("reason", "unknown"))
 		_refresh_hud()
 
@@ -574,6 +575,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_descend_mine_layer()
 			elif key_event.keycode == KEY_B and _backrooms_portal_controller != null and bool(_backrooms_portal_controller.call("is_in_backrooms")):
 				var return_result: Dictionary = _backrooms_portal_controller.call("return_to_surface")
+				_camera_interaction_target_cache.clear()
 				_world_object_action_message = "Returned to SurfaceWorld." if bool(return_result.get("ok", false)) else "Backrooms return failed: %s." % str(return_result.get("reason", "unknown"))
 				get_viewport().set_input_as_handled()
 				_refresh_hud()
@@ -606,6 +608,8 @@ func _interact_current_target() -> Dictionary:
 			return {"ok": false, "action": "portal_unavailable", "reason": "transition_controller_unavailable"}
 		var transition_result: Dictionary = _backrooms_portal_controller.call("interact_portal", portal)
 		var activated: bool = bool(transition_result.get("ok", false))
+		if activated:
+			_camera_interaction_target_cache.clear()
 		_world_object_action_message = "Entered %s." % str(transition_result.get("destination_level", "Backrooms")) if activated else "Portal transition failed: %s." % str(transition_result.get("reason", "unknown"))
 		_refresh_hud()
 		return {
