@@ -19,20 +19,20 @@ Target: `systems/SurfaceWorldSaveStore.gd`, `write_atomic()`.
 
 Target: `tests/production_surface_world_test.gd`.
 
-The deterministic injected rename callback:
+Two deterministic injected rename callbacks cover distinct post-promotion failure modes:
 
-1. Renames the validated `.tmp` file to Primary and reports rename success.
-2. Corrupts the destination after the rename.
-3. Lets the production post-promotion readback run.
+1. **Invalid destination:** rename the validated `.tmp` to Primary, report rename success, then replace the destination with invalid JSON.
+2. **Valid-but-different destination:** rename the validated `.tmp` to Primary, report rename success, then increment only the envelope's valid `saved_at_unix` metadata and re-encode it. The payload checksum and production payload validator still pass, but the destination text differs from the verified temp.
 
-The test verifies:
+The combined regression suite contains **29 assertions** across the two modes. It verifies:
 
 - the writer rejects the promoted Primary even though rename returned `OK`;
-- the report identifies the `primary_verify` phase and requires recovery;
-- `.previous` and `.bak` retain the last known-good Primary bytes exactly;
-- the corrupted Primary is rejected by the production validator;
-- recovery retry restores the exact original Primary;
-- `.previous` is consumed only after the restored Primary validates.
+- the invalid destination fails the production validator and the valid-but-different destination passes it but fails exact raw-text equality;
+- the report identifies the `primary_verify` phase, `promoted_primary_verification_failed`, and `recovery_required=true`;
+- `.previous` and `.bak` retain the last known-good Primary text exactly in both modes;
+- recovery retry restores the exact original Primary after invalid-JSON corruption;
+- `.previous` is consumed only after the restored Primary validates;
+- no stale write temp remains.
 
 ## Dependencies
 
@@ -52,7 +52,7 @@ No scene import, external asset, or save-schema migration is required. The exist
 
 ## Validation Status
 
-Pending exact-head Linux, native Windows, and full Godot 4.3 CI for this PR. Local Godot is not available in this environment; no local engine pass is claimed. Keep this PR Draft until exact-head checks and complete-log review finish.
+The initial 14-assertion version passed exact-head Linux 10/10, native Windows 8/8, and Full Gate 553/553. The suite was then expanded to 29 assertions to cover a valid-but-different envelope as well; rerun exact-head Linux, native Windows, and full Godot 4.3 CI on the updated PR HEAD before claiming final validation. Local Godot is not available in this environment; no local engine pass is claimed. Keep this PR Draft until exact-head checks and complete-log review finish.
 
 ## Limitations
 
@@ -60,4 +60,4 @@ This closes an application-level post-rename verification gap. It does not estab
 
 ## Next Step
 
-Run the dedicated Linux/Windows save gate and full Godot 4.3 compatibility gate on the exact PR head; inspect the complete logs and merge-ref tree. Keep the child stacked on #483 and do not merge independently of the parent chain.
+Run the dedicated Linux/Windows save gate and full Godot 4.3 compatibility gate on the updated exact PR head; inspect the complete logs and merge-ref tree. Keep the child stacked on #483 and do not merge independently of the parent chain.
