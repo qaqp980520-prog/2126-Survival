@@ -206,6 +206,9 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 		rename_operation
 	)
 	if not bool(intent_report.get("ok", false)):
+		var first_write_candidate_cleanup_succeeded: bool = true
+		if not bool(intent_report.get("recovery_required", false)) and not first_write_candidate_path.is_empty():
+			first_write_candidate_cleanup_succeeded = _remove_file_if_present(first_write_candidate_path)
 		_remove_file_if_present(temp_path)
 		return {
 			"ok": false,
@@ -214,7 +217,8 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 			"error": int(intent_report.get("error", OK)),
 			"recovery_required": bool(intent_report.get("recovery_required", false)),
 			"promotion_intent_path": str(intent_report.get("path", path + PROMOTION_INTENT_SUFFIX)),
-			"first_write_candidate_path": first_write_candidate_path
+			"first_write_candidate_path": first_write_candidate_path,
+			"first_write_candidate_cleanup_succeeded": first_write_candidate_cleanup_succeeded
 		}
 	promotion_intent_path = str(intent_report.get("path", path + PROMOTION_INTENT_SUFFIX))
 	if primary_exists:
