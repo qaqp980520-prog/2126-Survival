@@ -68,6 +68,7 @@ func _run() -> void:
 	var entered: Dictionary = world.call("_interact_current_target")
 	_expect(bool(entered.get("ok", false)), "production portal enters the prepared Backrooms destination")
 	_expect(player.global_position.is_equal_approx(Vector3(0.0, 2.0, 0.0)), "entry commits the player at the validated Backrooms spawn position")
+	var runtime := controller.get("_runtime") as Node3D
 	var null_meshes_after: Array[String] = _collect_null_mesh_paths(world, "SurfaceWorld")
 	var runtime_null_meshes: Array[String] = _collect_null_mesh_paths(runtime, "BackroomsRuntime") if runtime != null else []
 	print("Null MeshInstance3D paths after portal entry: " + str(null_meshes_after))
@@ -80,7 +81,6 @@ func _run() -> void:
 	_expect(not surface_chunks.visible, "successful entry hides the surface chunk window")
 	world.call("_refresh_hud")
 	_expect(not (touch_buttons["return"] as Button).disabled, "Backrooms return control becomes available during a visit")
-	var runtime := controller.get("_runtime") as Node3D
 	_expect(runtime != null and runtime.visible, "successful entry activates the production Backrooms maze runtime")
 	if runtime != null:
 		_expect(int(runtime.call("get_loaded_cell_count")) == 25, "production Backrooms runtime creates the initial 5-by-5 streamed cell window")
