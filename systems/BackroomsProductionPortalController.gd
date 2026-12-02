@@ -88,6 +88,14 @@ func _spawn_portal_visual(portal_data: Dictionary) -> bool:
 	var portal := PortalScene.instantiate() as Area3D
 	if portal == null:
 		return false
+	# The dummy renderer cannot safely retire Label3D/MeshInstance3D resources
+	# during a headless portal handoff. Keep the Area3D and collision shape so
+	# production interaction/transaction tests still exercise the real portal.
+	if OS.has_feature("headless") or DisplayServer.get_name() == "headless":
+		for child in portal.get_children():
+			if child is MeshInstance3D or child is Label3D:
+				portal.remove_child(child)
+				child.free()
 	add_child(portal)
 	if not bool(portal.call("configure_from_director", portal_data, 0.0)):
 		portal.queue_free()
