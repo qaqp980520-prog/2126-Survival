@@ -29,6 +29,11 @@ func _run() -> void:
 	if player == null or surface_chunks == null or controller == null:
 		_finish(1)
 		return
+	var crop_plots_before: Array = (world.get("chunk_controller") as Node).call("get_loaded_crop_plots")
+	var crop_proxy_before: Area3D = crop_plots_before[0].get_node_or_null("InteractionArea") as Area3D if not crop_plots_before.is_empty() else null
+	var original_crop_layer: int = crop_proxy_before.collision_layer if crop_proxy_before != null else -1
+	var original_crop_mask: int = crop_proxy_before.collision_mask if crop_proxy_before != null else -1
+	_expect(crop_proxy_before != null and original_crop_layer == 2 and original_crop_mask == 0, "surface crop proxy starts on its dedicated interaction layer")
 	var surface_return_position: Vector3 = player.global_position
 	var null_meshes_before: Array[String] = _collect_null_mesh_paths(world, "SurfaceWorld")
 	print("Null MeshInstance3D paths before portal entry: " + str(null_meshes_before))
@@ -79,6 +84,7 @@ func _run() -> void:
 	_expect(bool(controller.call("is_in_backrooms")), "successful entry activates the Backrooms location session")
 	_expect(str(controller.call("get_state_name")) == "IN_BACKROOMS", "transition manager records the committed Backrooms state")
 	_expect(not surface_chunks.visible, "successful entry hides the surface chunk window")
+	_expect(crop_proxy_before != null and crop_proxy_before.collision_layer == 0 and crop_proxy_before.collision_mask == 0, "Backrooms visit disables surface crop interaction collision")
 	world.call("_refresh_hud")
 	_expect(not (touch_buttons["return"] as Button).disabled, "Backrooms return control becomes available during a visit")
 	_expect(runtime != null and runtime.visible, "successful entry activates the production Backrooms maze runtime")
@@ -137,6 +143,9 @@ func _run() -> void:
 	_expect(not bool(controller.call("is_in_backrooms")), "successful return completes and clears the location session")
 	_expect(str(controller.call("get_state_name")) == "IDLE", "successful return resets the transition manager")
 	_expect(surface_chunks.visible, "successful return re-enables the surface chunk window")
+	var crop_plots_after: Array = (world.get("chunk_controller") as Node).call("get_loaded_crop_plots")
+	var crop_proxy_after: Area3D = crop_plots_after[0].get_node_or_null("InteractionArea") as Area3D if not crop_plots_after.is_empty() else null
+	_expect(crop_proxy_after != null and crop_proxy_after.collision_layer == original_crop_layer and crop_proxy_after.collision_mask == original_crop_mask, "return restores the exact surface crop interaction collision layer and mask")
 	world.call("_refresh_hud")
 	_expect((touch_buttons["return"] as Button).disabled, "Backrooms return control disables after returning to the surface")
 	_expect(player.global_position.is_equal_approx(surface_return_position), "successful return restores the exact original surface position")
