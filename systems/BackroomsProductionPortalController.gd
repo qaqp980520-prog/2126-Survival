@@ -12,6 +12,8 @@ const STATE_SCHEMA_VERSION: int = 1
 const ENTRY_POSITION := Vector3(0.0, 2.0, 0.0)
 const PORTAL_BOUNDS_RADIUS: float = 60.0
 const PORTAL_SAFE_DISTANCE: float = 24.0
+const SAVED_COLLISION_LAYER_META: String = "_backrooms_saved_collision_layer"
+const SAVED_COLLISION_MASK_META: String = "_backrooms_saved_collision_mask"
 
 var _surface_world: Node
 var _player: CharacterBody3D
@@ -466,6 +468,19 @@ func _set_collision_enabled(root_node: Node, enabled: bool) -> void:
 	for child in root_node.get_children():
 		if child is CollisionObject3D:
 			var collision_object := child as CollisionObject3D
-			collision_object.collision_layer = 1 if enabled else 0
-			collision_object.collision_mask = 1 if enabled else 0
+			if enabled:
+				# Restore the exact pre-Backrooms configuration. Surface interaction
+				# Areas use layer 2/mask 0; normalizing everything to 1 breaks crop,
+				# prop and terrain ray queries after a visit or save restore.
+				if collision_object.has_meta(SAVED_COLLISION_LAYER_META):
+					collision_object.collision_layer = int(collision_object.get_meta(SAVED_COLLISION_LAYER_META))
+					collision_object.collision_mask = int(collision_object.get_meta(SAVED_COLLISION_MASK_META))
+					collision_object.remove_meta(SAVED_COLLISION_LAYER_META)
+					collision_object.remove_meta(SAVED_COLLISION_MASK_META)
+			else:
+				if not collision_object.has_meta(SAVED_COLLISION_LAYER_META):
+					collision_object.set_meta(SAVED_COLLISION_LAYER_META, collision_object.collision_layer)
+					collision_object.set_meta(SAVED_COLLISION_MASK_META, collision_object.collision_mask)
+				collision_object.collision_layer = 0
+				collision_object.collision_mask = 0
 		_set_collision_enabled(child, enabled)
