@@ -143,6 +143,20 @@ func _run() -> void:
 		_expect(bool(controller.call("update_player_position")), "repeated same-position Backrooms stream refresh remains valid")
 		await process_frame
 		_expect(shifted_runtime != null and shifted_runtime.get_child_count() == 25, "repeated stream refresh does not duplicate cell roots")
+	var forced_refresh_runtime := controller.get("_runtime") as Node3D
+	_expect(forced_refresh_runtime != null and forced_refresh_runtime.get_child_count() == 25, "Backrooms runtime has exactly one root per loaded cell before forced refresh")
+	if forced_refresh_runtime != null:
+		var previous_cell_roots: Array[Node] = forced_refresh_runtime.get_children()
+		_expect(bool(forced_refresh_runtime.call("update_player_position", player.global_position, true)), "forced Backrooms stream refresh rebuilds the current cell window")
+		_expect(int(forced_refresh_runtime.call("get_loaded_cell_count")) == 25, "forced Backrooms refresh retains the bounded 5-by-5 cell map")
+		var previous_roots_retired: bool = true
+		for previous_root in previous_cell_roots:
+			if is_instance_valid(previous_root) and not previous_root.is_queued_for_deletion():
+				previous_roots_retired = false
+		_expect(previous_roots_retired, "forced Backrooms refresh retires every previous cell root")
+		await process_frame
+		_expect(forced_refresh_runtime.get_child_count() == 25, "forced Backrooms refresh leaves no orphaned cell roots after deferred cleanup")
+		_expect(bool(forced_refresh_runtime.call("is_runtime_active")) and forced_refresh_runtime.visible, "forced Backrooms refresh preserves the active runtime state")
 	var restored_save: bool = bool(world.call("restore_stream_state", backrooms_save, int(Time.get_unix_time_from_system()) + 1))
 	_expect(restored_save, "SurfaceWorld restores an active Backrooms visit from its combined save")
 	await process_frame

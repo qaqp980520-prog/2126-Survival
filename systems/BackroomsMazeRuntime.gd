@@ -40,6 +40,8 @@ func configure(candidate_level: String, candidate_seed: int, spawn_position: Vec
 func update_player_position(world_position: Vector3, force: bool = false) -> bool:
 	if not _configured or not _is_finite_vector3(world_position):
 		return false
+	if force:
+		_clear_cell_roots_for_rebuild()
 	var center := _maze_cell_for_position(to_local(world_position))
 	var needed: Dictionary = {}
 	for z in range(center.y - STREAM_RADIUS, center.y + STREAM_RADIUS + 1):
@@ -57,6 +59,17 @@ func update_player_position(world_position: Vector3, force: bool = false) -> boo
 			old_cell.queue_free()
 		_loaded_cells.erase(key)
 	return true
+
+func _clear_cell_roots_for_rebuild() -> void:
+	# A forced rebuild must retire every current root before the dictionary is
+	# repopulated; otherwise overwritten entries leave orphaned cell nodes.
+	for child in get_children():
+		if not is_instance_valid(child):
+			continue
+		_set_collision_enabled(child, false)
+		child.name = str(child.name) + "_retiring"
+		child.queue_free()
+	_loaded_cells.clear()
 
 func set_runtime_active(active: bool) -> void:
 	_runtime_active = active
