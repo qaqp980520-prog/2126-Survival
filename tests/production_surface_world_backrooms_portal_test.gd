@@ -61,8 +61,14 @@ func _run() -> void:
 		}
 		world.set("_camera_interaction_target_cache", router_target)
 		_expect(str(world.call("get_camera_interaction_target").get("kind", "")) == "portal", "SurfaceWorld validates the owned portal proxy before interaction")
+	world.call("_refresh_hud")
+	var touch_portal_button: Button = touch_buttons.get("crop") as Button
+	_expect(touch_portal_button != null and not touch_portal_button.disabled, "SurfaceWorld touch interaction button is enabled for the active portal")
+	_expect(touch_portal_button != null and touch_portal_button.text == "PORTAL", "SurfaceWorld touch interaction button labels the active portal")
 	controller.call("debug_fail_next_build")
-	var rejected_build: Dictionary = _send_surface_key(world, KEY_E)
+	if touch_portal_button != null:
+		touch_portal_button.emit_signal("pressed")
+	var rejected_build: Dictionary = _last_portal_result(controller)
 	_expect(not bool(rejected_build.get("ok", false)), "failed destination construction is reported as a failed SurfaceWorld interaction")
 	_expect(str(rejected_build.get("reason", "")) == "injected_backrooms_runtime_build_failure", "runtime-build failure reason is preserved")
 	_expect(bool(controller.call("has_active_portal")), "failed destination construction does not consume the portal")
@@ -179,7 +185,11 @@ func _run() -> void:
 	_expect(restored_runtime != null and restored_runtime.visible, "active visit restore rebuilds the streamed maze runtime")
 
 	controller.call("debug_fail_next_return")
-	var failed_return: Dictionary = _send_surface_key(world, KEY_B)
+	var touch_return_button: Button = touch_buttons.get("return") as Button
+	_expect(touch_return_button != null and not touch_return_button.disabled, "Touch RETURN button is enabled during the active Backrooms visit")
+	if touch_return_button != null:
+		touch_return_button.emit_signal("pressed")
+	var failed_return: Dictionary = _last_portal_result(controller)
 	_expect(not bool(failed_return.get("ok", false)), "failed surface restore is reported without completing the session")
 	_expect(bool(controller.call("is_in_backrooms")), "failed surface restore retains the active location session")
 	_expect(not surface_chunks.visible, "failed surface restore re-hides the surface chunk window")
@@ -199,6 +209,40 @@ func _run() -> void:
 	_expect(player.global_position.is_equal_approx(surface_return_position), "successful return restores the exact original surface position")
 	_expect(controller.get("_runtime") == null, "successful return releases the Backrooms runtime")
 	_expect(not bool(controller.call("has_active_portal")), "consumed portal is not recreated after return")
+
+	_expect(bool(controller.call("debug_spawn_portal")), "production director can spawn a fresh one-use portal for touch success coverage")
+	var touch_success_portal := controller.get("_portal_visual") as Area3D
+	_expect(touch_success_portal != null, "fresh production portal visual is available for the touch path")
+	if touch_success_portal != null:
+		var touch_success_target: Dictionary = {
+			"kind": "portal",
+			"node": touch_success_portal,
+			"proxy": touch_success_portal,
+			"distance": player.global_position.distance_to(touch_success_portal.global_position),
+			"hit_position": touch_success_portal.global_position
+		}
+		world.set("_camera_interaction_target_cache", touch_success_target)
+		_expect(str(world.call("get_camera_interaction_target").get("kind", "")) == "portal", "SurfaceWorld accepts the fresh portal as the touch interaction target")
+	world.call("_refresh_hud")
+	var touch_success_portal_button: Button = touch_buttons.get("crop") as Button
+	_expect(touch_success_portal_button != null and not touch_success_portal_button.disabled and touch_success_portal_button.text == "PORTAL", "touch HUD exposes the active portal action")
+	if touch_success_portal_button != null:
+		touch_success_portal_button.emit_signal("pressed")
+	var touch_entry_result: Dictionary = _last_portal_result(controller)
+	_expect(bool(touch_entry_result.get("ok", false)), "touch PORTAL callback completes production Backrooms entry")
+	await process_frame
+	_expect(bool(controller.call("is_in_backrooms")), "touch PORTAL callback commits the Backrooms session")
+	world.call("_refresh_hud")
+	var touch_success_return_button: Button = touch_buttons.get("return") as Button
+	_expect(touch_success_return_button != null and not touch_success_return_button.disabled, "touch RETURN callback is enabled after touch entry")
+	if touch_success_return_button != null:
+		touch_success_return_button.emit_signal("pressed")
+	var touch_return_result: Dictionary = _last_portal_result(controller)
+	_expect(bool(touch_return_result.get("ok", false)), "touch RETURN callback restores the production SurfaceWorld")
+	await process_frame
+	_expect(not bool(controller.call("is_in_backrooms")), "touch RETURN callback clears the Backrooms session")
+	_expect(surface_chunks.visible, "touch RETURN callback reactivates the surface chunk window")
+	_expect(controller.get("_runtime") == null, "touch RETURN callback releases the Backrooms runtime")
 	_finish(0 if failures.is_empty() else 1)
 
 func _send_surface_key(world: Node, keycode: int) -> Dictionary:
@@ -208,6 +252,13 @@ func _send_surface_key(world: Node, keycode: int) -> Dictionary:
 	world.call("_unhandled_input", key_event)
 	var controller := world.get("_backrooms_portal_controller") as Node
 	if controller == null:
+		return {}
+	var result: Variant = controller.get("_last_interaction_result")
+	return result.duplicate(true) if result is Dictionary else {}
+
+
+func _last_portal_result(controller: Node) -> Dictionary:
+	if controller == null or not is_instance_valid(controller):
 		return {}
 	var result: Variant = controller.get("_last_interaction_result")
 	return result.duplicate(true) if result is Dictionary else {}
