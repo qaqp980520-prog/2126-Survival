@@ -154,6 +154,18 @@ func _run() -> void:
 			if is_instance_valid(previous_root) and not previous_root.is_queued_for_deletion():
 				previous_roots_retired = false
 		_expect(previous_roots_retired, "forced Backrooms refresh retires every previous cell root")
+		var previous_roots_collision_disabled: bool = true
+		for previous_root in previous_cell_roots:
+			if is_instance_valid(previous_root) and not _collision_state_matches(previous_root, false):
+				previous_roots_collision_disabled = false
+		_expect(previous_roots_collision_disabled, "forced Backrooms refresh disables collision on every retired cell root before deferred cleanup")
+		var rebuilt_cell_roots: Dictionary = forced_refresh_runtime.get("_loaded_cells")
+		var rebuilt_roots_collision_enabled: bool = rebuilt_cell_roots.size() == 25
+		for rebuilt_root_value in rebuilt_cell_roots.values():
+			var rebuilt_root := rebuilt_root_value as Node
+			if rebuilt_root == null or not _collision_state_matches(rebuilt_root, true):
+				rebuilt_roots_collision_enabled = false
+		_expect(rebuilt_roots_collision_enabled, "forced Backrooms refresh enables collision on all 25 replacement cell roots")
 		await process_frame
 		_expect(forced_refresh_runtime.get_child_count() == 25, "forced Backrooms refresh leaves no orphaned cell roots after deferred cleanup")
 		_expect(bool(forced_refresh_runtime.call("is_runtime_active")) and forced_refresh_runtime.visible, "forced Backrooms refresh preserves the active runtime state")
@@ -198,6 +210,17 @@ func _collect_null_mesh_paths(node: Node, path: String) -> Array[String]:
 	for child in node.get_children():
 		result.append_array(_collect_null_mesh_paths(child, path + "/" + str(child.name)))
 	return result
+
+func _collision_state_matches(node: Node, enabled: bool) -> bool:
+	var expected_bits: int = 1 if enabled else 0
+	for child in node.get_children():
+		if child is CollisionObject3D:
+			var collision_object := child as CollisionObject3D
+			if collision_object.collision_layer != expected_bits or collision_object.collision_mask != expected_bits:
+				return false
+		if not _collision_state_matches(child, enabled):
+			return false
+	return true
 
 func session_save_seed(controller: Node) -> int:
 	var snapshot: Dictionary = controller.call("get_session_snapshot")
