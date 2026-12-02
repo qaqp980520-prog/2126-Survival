@@ -69,6 +69,13 @@ func _run() -> void:
 	_expect(portal_entered_count == 1 and portal_entered_id == 77 and portal_entered_body == world.player, "SurfaceWorld E dispatch emits exactly one portal-enter request for the production player")
 	portal.call("_unhandled_input", enter_event)
 	_expect(portal_entered_count == 1, "portal-local E handler stays disabled under production routing and cannot double-activate")
+	# A successful interaction invalidates the one-frame target cache. The next
+	# physics tick must reacquire the still-aimed portal before a second input
+	# source can dispatch against it, matching real keyboard/touch timing.
+	await physics_frame
+	world.call("_refresh_hud")
+	_expect(world.call("get_camera_interaction_target").get("node") == portal, "physics refresh reacquires the aimed portal after keyboard dispatch invalidates the target cache")
+	_expect(portal_button != null and portal_button.text == "PORTAL", "mobile interaction button retains the portal action after target reacquisition")
 	if portal_button != null:
 		portal_button.emit_signal("pressed")
 	_expect(portal_entered_count == 2, "mobile interaction button uses the same portal activation dispatcher")
