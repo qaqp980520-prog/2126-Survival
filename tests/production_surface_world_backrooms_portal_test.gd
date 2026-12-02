@@ -62,7 +62,7 @@ func _run() -> void:
 		world.set("_camera_interaction_target_cache", router_target)
 		_expect(str(world.call("get_camera_interaction_target").get("kind", "")) == "portal", "SurfaceWorld validates the owned portal proxy before interaction")
 	controller.call("debug_fail_next_build")
-	var rejected_build: Dictionary = world.call("_interact_current_target")
+	var rejected_build: Dictionary = _send_surface_key(world, KEY_E)
 	_expect(not bool(rejected_build.get("ok", false)), "failed destination construction is reported as a failed SurfaceWorld interaction")
 	_expect(str(rejected_build.get("reason", "")) == "injected_backrooms_runtime_build_failure", "runtime-build failure reason is preserved")
 	_expect(bool(controller.call("has_active_portal")), "failed destination construction does not consume the portal")
@@ -70,7 +70,7 @@ func _run() -> void:
 	_expect(surface_chunks.visible, "failed destination construction keeps SurfaceWorld visible")
 	_expect(str(controller.call("get_state_name")) == "IDLE", "failed destination construction cancels the prepared transaction")
 
-	var entered: Dictionary = world.call("_interact_current_target")
+	var entered: Dictionary = _send_surface_key(world, KEY_E)
 	_expect(bool(entered.get("ok", false)), "production portal enters the prepared Backrooms destination")
 	_expect(player.global_position.is_equal_approx(Vector3(0.0, 2.0, 0.0)), "entry commits the player at the validated Backrooms spawn position")
 	var runtime := controller.get("_runtime") as Node3D
@@ -179,13 +179,13 @@ func _run() -> void:
 	_expect(restored_runtime != null and restored_runtime.visible, "active visit restore rebuilds the streamed maze runtime")
 
 	controller.call("debug_fail_next_return")
-	var failed_return: Dictionary = controller.call("return_to_surface")
+	var failed_return: Dictionary = _send_surface_key(world, KEY_B)
 	_expect(not bool(failed_return.get("ok", false)), "failed surface restore is reported without completing the session")
 	_expect(bool(controller.call("is_in_backrooms")), "failed surface restore retains the active location session")
 	_expect(not surface_chunks.visible, "failed surface restore re-hides the surface chunk window")
 	_expect(player.global_position.is_equal_approx(saved_backrooms_position), "failed surface restore preserves the Backrooms player position")
 
-	var returned: Dictionary = controller.call("return_to_surface")
+	var returned: Dictionary = _send_surface_key(world, KEY_B)
 	_expect(bool(returned.get("ok", false)), "retry successfully restores the SurfaceWorld")
 	await process_frame
 	_expect(not bool(controller.call("is_in_backrooms")), "successful return completes and clears the location session")
@@ -200,6 +200,18 @@ func _run() -> void:
 	_expect(controller.get("_runtime") == null, "successful return releases the Backrooms runtime")
 	_expect(not bool(controller.call("has_active_portal")), "consumed portal is not recreated after return")
 	_finish(0 if failures.is_empty() else 1)
+
+func _send_surface_key(world: Node, keycode: int) -> Dictionary:
+	var key_event := InputEventKey.new()
+	key_event.keycode = keycode
+	key_event.pressed = true
+	world.call("_unhandled_input", key_event)
+	var controller := world.get("_backrooms_portal_controller") as Node
+	if controller == null:
+		return {}
+	var result: Variant = controller.get("_last_interaction_result")
+	return result.duplicate(true) if result is Dictionary else {}
+
 
 func _collect_null_mesh_paths(node: Node, path: String) -> Array[String]:
 	var result: Array[String] = []
