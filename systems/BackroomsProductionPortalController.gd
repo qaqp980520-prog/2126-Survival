@@ -88,14 +88,7 @@ func _spawn_portal_visual(portal_data: Dictionary) -> bool:
 	var portal := PortalScene.instantiate() as Area3D
 	if portal == null:
 		return false
-	# The dummy renderer cannot safely retire Label3D/MeshInstance3D resources
-	# during a headless portal handoff. Keep the Area3D and collision shape so
-	# production interaction/transaction tests still exercise the real portal.
-	if OS.has_feature("headless") or DisplayServer.get_name() == "headless":
-		for child in portal.get_children():
-			if child is MeshInstance3D or child is Label3D:
-				portal.remove_child(child)
-				child.free()
+	_strip_portal_presentation_for_headless(portal)
 	add_child(portal)
 	if not bool(portal.call("configure_from_director", portal_data, 0.0)):
 		portal.queue_free()
@@ -106,6 +99,17 @@ func _spawn_portal_visual(portal_data: Dictionary) -> bool:
 	portal.call("set_external_interaction_router_enabled", true)
 	_portal_visual = portal
 	return true
+
+func _strip_portal_presentation_for_headless(portal: Area3D) -> void:
+	if portal == null or not (OS.has_feature("headless") or DisplayServer.get_name() == "headless"):
+		return
+	# Both fresh spawns and restored portal snapshots must use the same path.
+	# Removing render-only children before tree entry avoids dummy-renderer
+	# mesh_get_surface_count errors when the one-use portal is later retired.
+	for child in portal.get_children():
+		if child is MeshInstance3D or child is Label3D:
+			portal.remove_child(child)
+			child.free()
 
 func _remove_portal_visual() -> void:
 	if _portal_visual != null and is_instance_valid(_portal_visual):
@@ -387,6 +391,7 @@ func restore_state(payload: Dictionary) -> bool:
 				candidate_runtime.queue_free()
 			return false
 		candidate_visual.visible = false
+		_strip_portal_presentation_for_headless(candidate_visual)
 		add_child(candidate_visual)
 		if not bool(candidate_visual.call("configure_from_director", candidate_portal, 0.0)):
 			candidate_visual.queue_free()
