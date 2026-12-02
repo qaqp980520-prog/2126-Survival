@@ -498,7 +498,13 @@ func _run() -> void:
 			var handoff_surface_save_payload: Dictionary = world.call("serialize_stream_state")
 			_expect(not handoff_surface_save_payload.is_empty(), "surface state remains serializable immediately before Backrooms entry")
 			var handoff_portal_id: int = int(handoff_portal.get("portal_id"))
-			world.camera.look_at(handoff_portal.global_position, Vector3.UP)
+			var portal_view_direction: Vector3 = (handoff_portal.global_position - world.camera.global_position).normalized()
+			var portal_view_yaw: float = atan2(-portal_view_direction.x, -portal_view_direction.z)
+			var portal_view_pitch: float = asin(clampf(portal_view_direction.y, -1.0, 1.0))
+			world.set("_yaw", portal_view_yaw)
+			world.set("_pitch", portal_view_pitch)
+			world.player.rotation.y = portal_view_yaw
+			world.camera.rotation.x = portal_view_pitch
 			await physics_frame
 			await physics_frame
 			var aimed_portal_target: Dictionary = world.call("get_camera_interaction_target")
