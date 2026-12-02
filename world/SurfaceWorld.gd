@@ -557,13 +557,24 @@ func _interact_current_target() -> Dictionary:
 	var target: Dictionary = get_camera_interaction_target()
 	if str(target.get("kind", "")) == "portal":
 		var portal: Node3D = target.get("node") as Node3D
-		if portal == null or not is_instance_valid(portal) or not portal.has_method("interact"):
+		if portal == null or not is_instance_valid(portal) or portal.is_queued_for_deletion() or not portal.has_method("interact"):
 			_world_object_action_message = "Backrooms portal is no longer available."
 			_refresh_hud()
 			return {"ok": false, "action": "portal_unavailable"}
-		if _backrooms_portal_controller == null:
-			return {"ok": false, "action": "portal_unavailable", "reason": "transition_controller_unavailable"}
-		var transition_result: Dictionary = _backrooms_portal_controller.call("interact_portal", portal)
+		var transition_result: Dictionary = {}
+		var controller_portal: Node3D = _backrooms_portal_controller.get("_portal_visual") as Node3D if _backrooms_portal_controller != null else null
+		if _backrooms_portal_controller != null and portal == controller_portal:
+			# Controller-owned production portals must use the transactional
+			# prepare/build/commit path and retry barrier.
+			transition_result = _backrooms_portal_controller.call("interact_portal", portal)
+		else:
+			# Preserve the shared SurfaceWorld router contract for other
+			# world-owned portal nodes (including authored/test portals).
+			var activated_external: bool = bool(portal.call("interact", player))
+			transition_result = {
+				"ok": activated_external,
+				"reason": "" if activated_external else "portal_interaction_rejected"
+			}
 		var activated: bool = bool(transition_result.get("ok", false))
 		if activated:
 			_camera_interaction_target_cache.clear()
