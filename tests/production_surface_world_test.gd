@@ -498,7 +498,14 @@ func _run() -> void:
 			var handoff_surface_save_payload: Dictionary = world.call("serialize_stream_state")
 			_expect(not handoff_surface_save_payload.is_empty(), "surface state remains serializable immediately before Backrooms entry")
 			var handoff_portal_id: int = int(handoff_portal.get("portal_id"))
-			_expect(bool(handoff_portal.call("interact", world.player)), "the real portal interaction range accepts the nearby production player")
+			world.camera.look_at(handoff_portal.global_position, Vector3.UP)
+			await physics_frame
+			await physics_frame
+			var aimed_portal_target: Dictionary = world.call("get_camera_interaction_target")
+			_expect(
+				str(aimed_portal_target.get("kind", "")) == "portal" and aimed_portal_target.get("node") == handoff_portal,
+				"production camera ray resolves the active portal before the player presses E"
+			)
 			var surface_velocity_before_handoff: Vector3 = world.player.velocity
 			var director_before_activation_failure: Dictionary = handoff_director.call("to_save_dict")
 			var original_transition_manager: RefCounted = world.backrooms_transition_manager
@@ -512,11 +519,15 @@ func _run() -> void:
 					surface_visibility_before_activation_failure[surface_id] = surface_root.visible
 			var failing_activation_manager := FailAfterCommitActivationTransitionManager.new(original_transition_manager)
 			world.backrooms_transition_manager = failing_activation_manager
-			var failed_activation_entry: Dictionary = world.call("enter_backrooms_from_portal", handoff_portal_id)
+			var failed_entry_event := InputEventKey.new()
+			failed_entry_event.keycode = KEY_E
+			failed_entry_event.pressed = true
+			world.call("_unhandled_input", failed_entry_event)
 			world.backrooms_transition_manager = original_transition_manager
-			_expect(failing_activation_manager.activation_failure_injected, "production handoff failure injection deactivates the staged runtime after Portal and Session commit")
-			_expect(not bool(failed_activation_entry.get("ok", false)) and str(failed_activation_entry.get("reason", "")) == "maze_runtime_activation_failed", "SurfaceWorld reports a post-commit maze activation failure")
-			_expect(bool(failed_activation_entry.get("rollback_complete", false)), "post-commit activation failure completes the transition-manager rollback")
+			var failed_activation_message: String = str(world.get("_world_object_action_message"))
+			_expect(failing_activation_manager.activation_failure_injected, "production E input reaches the staged runtime activation after Portal and Session commit")
+			_expect(failed_activation_message.contains("maze_runtime_activation_failed"), "SurfaceWorld E input reports a post-commit maze activation failure")
+			_expect(not bool(world.get("_is_in_backrooms")), "failed E activation does not enter the destination world")
 			_expect(world.player.global_position.is_equal_approx(surface_position_before_handoff) and world.player.velocity.is_equal_approx(surface_velocity_before_handoff), "activation rollback restores the exact production player transform and velocity")
 			_expect(not bool(world.get("_is_in_backrooms")) and not bool(world.get("_surface_stream_pending")), "activation rollback leaves SurfaceWorld in its original interactive mode")
 			_expect(not bool(world.backrooms_maze_runtime.call("is_prepared")) and not bool(world.backrooms_maze_runtime.call("is_active")) and int(world.backrooms_maze_runtime.call("get_loaded_cell_count")) == 0 and world.backrooms_maze_runtime.call("to_save_dict") == {}, "activation rollback leaves the maze runtime completely empty and inactive")
@@ -529,9 +540,12 @@ func _run() -> void:
 				var restored_surface_root: Node3D = world.chunk_controller.get_chunk_root(surface_id)
 				_expect(restored_surface_root != null and restored_surface_root.visible == bool(surface_visibility_before_activation_failure[surface_id_value]), "activation rollback restores the exact visibility of surface chunk %s" % surface_id)
 			_expect(world.get("_backrooms_surface_visibility_snapshot").is_empty(), "activation rollback leaves no stale surface-visibility snapshot")
-			_expect(bool(handoff_portal.call("interact", world.player)), "the original portal remains interactable after a failed activation transaction")
-			var entry_result: Dictionary = world.call("enter_backrooms_from_portal", handoff_portal_id)
-			_expect(bool(entry_result.get("ok", false)), "SurfaceWorld completes the validated player handoff after the failed activation transaction is rolled back")
+			await physics_frame
+			var retry_entry_event := InputEventKey.new()
+			retry_entry_event.keycode = KEY_E
+			retry_entry_event.pressed = true
+			world.call("_unhandled_input", retry_entry_event)
+			_expect(bool(world.get("_is_in_backrooms")), "a second E input completes the validated handoff after the failed transaction is rolled back")
 			_expect(bool(world.get("_is_in_backrooms")), "SurfaceWorld switches its movement and streaming mode to Backrooms")
 			var movement_driver: RefCounted = world.get("backrooms_entity_movement_driver") as RefCounted
 			_expect(movement_driver != null, "SurfaceWorld owns a bounded Backrooms entity movement driver")
