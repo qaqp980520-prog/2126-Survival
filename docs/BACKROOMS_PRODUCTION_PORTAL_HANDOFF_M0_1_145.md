@@ -45,7 +45,7 @@ The exact-head PR must also pass the existing Godot 4.3 Full Compatibility Gate.
 ## Forced stream rebuild contract
 
 - `update_player_position(position, true)` retires every existing direct cell root, disables its collision, clears the old root map, and then rebuilds the current 5×5 window.
-- Old roots are queued for deletion and renamed as retiring nodes before new roots are added; after deferred cleanup, the runtime contains exactly 25 cell roots with no orphaned nodes.
+- Old roots are collision-disabled and queued for deletion before new roots are added; the regression checks every retired CollisionObject3D has layer/mask 0 and every replacement root has layer/mask 1 while active. Old roots are renamed as retiring nodes; after deferred cleanup, the runtime contains exactly 25 cell roots with no orphaned nodes.
 - The runtime's active/visible state is preserved by a forced window rebuild.
 
 ## Transaction and save guarantees
