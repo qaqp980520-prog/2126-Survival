@@ -21,6 +21,7 @@ Connect the existing portal director, location-session contract, and two-phase t
   - Initializes the production controller, routes portal interaction through its result, pauses surface streaming while in Backrooms, adds keyboard/touch return, and wraps the existing stream-save contract.
 - `tests/production_surface_world_backrooms_portal_test.gd`
   - Exercises legacy-save compatibility, the real SurfaceWorld interaction router, portal state restore, build-failure preservation, successful entry, level-whitelist markers, active-visit save/restore, auxiliary-load rollback while already in Backrooms, failed return retention, successful return retry, touch RETURN state, and null-mesh diagnostics before/after entry.
+  - Exercises positive- and negative-direction multi-cell streaming recentering, a bounded 5×5 cell-root count after deferred cleanup, idempotent same-position refresh, and serialized Backrooms player-position agreement.
 
 ## Dependencies and import
 

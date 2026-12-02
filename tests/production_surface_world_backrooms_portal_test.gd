@@ -119,8 +119,30 @@ func _run() -> void:
 	_expect(not rejected_auxiliary_restore, "invalid stamina rejects a Backrooms save without partial restore")
 	_expect(bool(controller.call("is_in_backrooms")) and not surface_chunks.visible, "auxiliary restore rollback reactivates the previous Backrooms session")
 	_expect(player.global_position.is_equal_approx(saved_backrooms_position), "auxiliary restore rollback restores the previous Backrooms player position")
-	player.global_position += Vector3(2.0, 0.0, 0.0)
-	_expect(bool(controller.call("update_player_position")), "Backrooms cell streaming and session position update together")
+	var shifted_positions: Array[Vector3] = [
+		Vector3(24.0, 2.0, -16.0),
+		Vector3(-24.0, 2.0, 16.0)
+	]
+	for shifted_position in shifted_positions:
+		player.global_position = shifted_position
+		_expect(bool(controller.call("update_player_position")), "Backrooms cell streaming accepts a multi-cell player shift")
+		await process_frame
+		var shifted_runtime := controller.get("_runtime") as Node3D
+		_expect(shifted_runtime != null and int(shifted_runtime.call("get_loaded_cell_count")) == 25, "Backrooms streaming keeps a bounded 5-by-5 window after a multi-cell shift")
+		_expect(shifted_runtime != null and shifted_runtime.get_child_count() == 25, "Backrooms streaming releases stale cell roots after a multi-cell shift")
+		var shifted_session: Dictionary = controller.call("get_session_snapshot")
+		var shifted_position_value: Array = shifted_session.get("backrooms_position", [])
+		_expect(shifted_position_value.size() == 3, "Backrooms session serializes the shifted player position")
+		if shifted_position_value.size() == 3:
+			var recorded_position := Vector3(
+				float(shifted_position_value[0]),
+				float(shifted_position_value[1]),
+				float(shifted_position_value[2])
+			)
+			_expect(recorded_position.is_equal_approx(shifted_position), "Backrooms session position matches the shifted streaming center")
+		_expect(bool(controller.call("update_player_position")), "repeated same-position Backrooms stream refresh remains valid")
+		await process_frame
+		_expect(shifted_runtime != null and shifted_runtime.get_child_count() == 25, "repeated stream refresh does not duplicate cell roots")
 	var restored_save: bool = bool(world.call("restore_stream_state", backrooms_save, int(Time.get_unix_time_from_system()) + 1))
 	_expect(restored_save, "SurfaceWorld restores an active Backrooms visit from its combined save")
 	await process_frame
