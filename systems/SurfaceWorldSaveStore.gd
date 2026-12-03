@@ -386,11 +386,19 @@ static func _remove_file_if_present(path: String) -> bool:
 		return true
 	return DirAccess.remove_absolute(absolute_path) == OK
 
-static func _unique_corrupt_archive_path(path: String) -> String:
-	var base_path: String = path + ".corrupt." + str(Time.get_unix_time_from_system())
+static func _unique_corrupt_archive_path(path: String, timestamp_unix: int = -1) -> String:
+	var archive_timestamp: int = timestamp_unix if timestamp_unix > 0 else int(Time.get_unix_time_from_system())
+	var base_path: String = path + ".corrupt." + str(archive_timestamp)
 	var candidate: String = base_path
 	var suffix: int = 1
-	while FileAccess.file_exists(candidate) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(candidate)):
+	while FileAccess.file_exists(candidate) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(candidate)) or _path_entry_is_symlink(candidate):
 		candidate = base_path + "." + str(suffix)
 		suffix += 1
 	return candidate
+
+static func _path_entry_is_symlink(path: String) -> bool:
+	var absolute_path: String = ProjectSettings.globalize_path(path)
+	var parent_directory: DirAccess = DirAccess.open(absolute_path.get_base_dir())
+	if parent_directory == null:
+		return false
+	return parent_directory.is_link(absolute_path.get_file())
