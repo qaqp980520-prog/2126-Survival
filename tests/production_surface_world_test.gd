@@ -345,6 +345,22 @@ func _test_save_path_symlink_guards() -> void:
 		_cleanup_save_test_files(direct_target)
 		return
 	_expect(direct_link_error == OK, "create a direct file symlink inside user data")
+	var dangling_link_name: String = "run545_dangling_archive_candidate"
+	if user_directory.is_link(dangling_link_name):
+		user_directory.remove(dangling_link_name)
+	var dangling_target_absolute: String = ProjectSettings.globalize_path("user://run545_missing_symlink_target")
+	var dangling_link_error: Error = user_directory.create_link(dangling_target_absolute, dangling_link_name)
+	if dangling_link_error != OK and OS.get_name() == "Windows":
+		print("SKIP: dangling symbolic-link regression fixture requires Windows Developer Mode or elevated privileges.")
+	else:
+		_expect(dangling_link_error == OK, "create a dangling symlink at the first corrupt-archive candidate")
+		if dangling_link_error == OK:
+			var archive_base: String = "user://run545_corrupt_archive"
+			var first_candidate: String = archive_base + ".corrupt.1770000000"
+			var allocated_candidate: String = SaveStoreScript._unique_corrupt_archive_path(archive_base, 1770000000)
+			_expect(allocated_candidate == first_candidate + ".1", "corrupt-archive allocator skips a dangling symlink candidate")
+			_expect(user_directory.is_link(dangling_link_name), "dangling symlink remains present after archive-name allocation")
+			user_directory.remove(dangling_link_name)
 	if direct_link_error == OK:
 		var direct_path: String = "user://" + direct_link_name
 		var direct_read: Dictionary = SaveStoreScript.read_valid_file(direct_path, Callable(world, "_validate_world_save_payload"))
