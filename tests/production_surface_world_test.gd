@@ -418,6 +418,73 @@ func _test_recovery_archive_inspector_propagation() -> void:
 	_expect(FileAccess.get_file_as_bytes(path + ".previous") == previous_before, "Run 557 recovery preserves previous bytes on archive inspection failure")
 	_cleanup_save_test_files(path)
 
+	# Backup promotion: an invalid Primary must not be renamed when its archive
+	# destination cannot be inspected.
+	var corrupt_primary: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	var valid_backup: FileAccess = FileAccess.open(path + ".bak", FileAccess.WRITE)
+	_expect(corrupt_primary != null and valid_backup != null, "Run 557 creates promotion Primary/Backup fixtures")
+	if corrupt_primary != null and valid_backup != null:
+		corrupt_primary.store_string("corrupt-primary-fixture")
+		valid_backup.store_string(primary_text)
+		corrupt_primary.close()
+		valid_backup.close()
+		var corrupt_primary_before: PackedByteArray = FileAccess.get_file_as_bytes(path)
+		var valid_backup_before: PackedByteArray = FileAccess.get_file_as_bytes(path + ".bak")
+		var promotion_renames: Array[Dictionary] = []
+		var promotion_rename: Callable = func(source: String, destination: String) -> int:
+			promotion_renames.append({"source": source, "destination": destination})
+			return ERR_CANT_OPEN
+		var promotion_report: Dictionary = SaveStoreScript.promote_backup(
+			path,
+			Callable(world, "_validate_world_save_payload"),
+			promotion_rename,
+			failing_inspector
+		)
+		_expect(not bool(promotion_report.get("ok", false)) and str(promotion_report.get("phase", "")) == "corrupt_archive_preflight", "Run 557 backup promotion propagates archive inspection failure")
+		_expect(promotion_renames.is_empty(), "Run 557 backup promotion performs no rename after archive inspection failure")
+		_expect(FileAccess.get_file_as_bytes(path) == corrupt_primary_before, "Run 557 backup promotion preserves corrupt Primary bytes")
+		_expect(FileAccess.get_file_as_bytes(path + ".bak") == valid_backup_before, "Run 557 backup promotion preserves valid Backup bytes")
+	else:
+		if corrupt_primary != null:
+			corrupt_primary.close()
+		if valid_backup != null:
+			valid_backup.close()
+	_cleanup_save_test_files(path)
+
+	# Writer backup archival: a corrupt Backup must remain byte-identical if
+	# its archive candidate inspection fails before any rename.
+	var writer_primary: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	var corrupt_backup: FileAccess = FileAccess.open(path + ".bak", FileAccess.WRITE)
+	_expect(writer_primary != null and corrupt_backup != null, "Run 557 creates writer Primary/Backup fixtures")
+	if writer_primary != null and corrupt_backup != null:
+		writer_primary.store_string(primary_text)
+		corrupt_backup.store_string("corrupt-backup-fixture")
+		writer_primary.close()
+		corrupt_backup.close()
+		var writer_primary_before: PackedByteArray = FileAccess.get_file_as_bytes(path)
+		var corrupt_backup_before: PackedByteArray = FileAccess.get_file_as_bytes(path + ".bak")
+		var writer_renames: Array[Dictionary] = []
+		var writer_rename: Callable = func(source: String, destination: String) -> int:
+			writer_renames.append({"source": source, "destination": destination})
+			return ERR_CANT_OPEN
+		var writer_report: Dictionary = SaveStoreScript.write_atomic(
+			path,
+			primary_text,
+			Callable(world, "_validate_world_save_payload"),
+			writer_rename,
+			failing_inspector
+		)
+		_expect(not bool(writer_report.get("ok", false)) and str(writer_report.get("phase", "")) == "backup_archive_preflight", "Run 557 writer propagates Backup archive inspection failure")
+		_expect(writer_renames.is_empty(), "Run 557 writer performs no rename after Backup archive inspection failure")
+		_expect(FileAccess.get_file_as_bytes(path) == writer_primary_before, "Run 557 writer preserves Primary bytes on Backup archive inspection failure")
+		_expect(FileAccess.get_file_as_bytes(path + ".bak") == corrupt_backup_before, "Run 557 writer preserves corrupt Backup bytes")
+	else:
+		if writer_primary != null:
+			writer_primary.close()
+		if corrupt_backup != null:
+			corrupt_backup.close()
+	_cleanup_save_test_files(path)
+
 
 func _test_archive_allocator_inspection_failure() -> void:
 	var archive_base: String = "user://run550_fail_closed_archive"
