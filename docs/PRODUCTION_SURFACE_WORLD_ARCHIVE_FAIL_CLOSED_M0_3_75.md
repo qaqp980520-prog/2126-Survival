@@ -50,4 +50,4 @@ Run focused Save Validation and Godot 4.3 Full Compatibility Gate on the exact P
 - Existing callers remain source-compatible because the new parameter is optional and appended after `rename_operation`.
 - Dependencies/import: existing Godot 4 Callable, Dictionary, FileAccess and DirAccess APIs; no new dependencies or import steps.
 - Validation: static transformation and diff review only. Godot runtime and CI have not yet run for this branch.
-- Remaining: add corresponding caller-level tests for the other five archive branches; run focused Save Validation and Full Compatibility Gate; review nested recovery semantics; no-replace race and fsync durability remain separate unresolved work.
+- Remaining: caller-level tests for the other three untested archive branches; run focused Save Validation and Full Compatibility Gate on the latest exact HEAD; review nested recovery semantics; no-replace race and fsync durability remain separate unresolved work.
