@@ -167,6 +167,7 @@ func _run() -> void:
 	buttons["forward"].emit_signal("button_up")
 	_expect(not directions.has("forward"), "touch release clears virtual input")
 	_test_world_save_recovery_gate(save_payload, now + 6)
+	_test_recovery_archive_inspector_propagation()
 	_test_world_object_json_numeric_variants()
 	await _test_world_recovery_snapshot_comparison()
 	await _test_durable_save_load(now + 7)
@@ -372,6 +373,223 @@ func _test_save_path_symlink_guards() -> void:
 		_expect(FileAccess.get_file_as_string(direct_target) == "protected-direct-file-bytes", "direct-file-symlink rejection preserves target bytes")
 		user_directory.remove(direct_link_name)
 	_cleanup_save_test_files(direct_target)
+
+
+
+func _test_recovery_archive_inspector_propagation() -> void:
+	var path: String = "user://run557_recovery_inspector.json"
+	_cleanup_save_test_files(path)
+	var valid_payload: Dictionary = world.call("serialize_stream_state")
+	var envelope: Dictionary = SaveStoreScript.build_envelope(valid_payload, 1770000557)
+	var primary_text: String = SaveStoreScript.encode_envelope(envelope)
+	var primary_file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	_expect(primary_file != null, "Run 557 creates a valid primary fixture")
+	if primary_file == null:
+		return
+	primary_file.store_string(primary_text)
+	primary_file.close()
+	var previous_text: String = "invalid-previous-fixture"
+	var previous_file: FileAccess = FileAccess.open(path + ".previous", FileAccess.WRITE)
+	_expect(previous_file != null, "Run 557 creates an invalid previous fixture")
+	if previous_file == null:
+		_cleanup_save_test_files(path)
+		return
+	previous_file.store_string(previous_text)
+	previous_file.close()
+
+	var rename_calls: Array[Dictionary] = []
+	var counting_rename: Callable = func(source: String, destination: String) -> int:
+		rename_calls.append({"source": source, "destination": destination})
+		return ERR_CANT_OPEN
+	var failing_inspector: Callable = func(_candidate: String) -> Dictionary:
+		return {"ok": false, "reason": "run557_injected_inspection_failure"}
+
+	var primary_before: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	var previous_before: PackedByteArray = FileAccess.get_file_as_bytes(path + ".previous")
+	var report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		path,
+		Callable(world, "_validate_world_save_payload"),
+		counting_rename,
+		failing_inspector
+	)
+	_expect(not bool(report.get("ok", false)) and bool(report.get("recovery_required", false)), "Run 557 recovery propagates archive inspection failure")
+	_expect(rename_calls.is_empty(), "Run 557 recovery performs no rename when invalid previous archive inspection fails")
+	_expect(FileAccess.get_file_as_bytes(path) == primary_before, "Run 557 recovery preserves primary bytes on archive inspection failure")
+	_expect(FileAccess.get_file_as_bytes(path + ".previous") == previous_before, "Run 557 recovery preserves previous bytes on archive inspection failure")
+	_cleanup_save_test_files(path)
+
+	# Backup promotion: an invalid Primary must not be renamed when its archive
+	# destination cannot be inspected.
+	var corrupt_primary: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	var valid_backup: FileAccess = FileAccess.open(path + ".bak", FileAccess.WRITE)
+	_expect(corrupt_primary != null and valid_backup != null, "Run 557 creates promotion Primary/Backup fixtures")
+	if corrupt_primary != null and valid_backup != null:
+		corrupt_primary.store_string("corrupt-primary-fixture")
+		valid_backup.store_string(primary_text)
+		corrupt_primary.close()
+		valid_backup.close()
+		var corrupt_primary_before: PackedByteArray = FileAccess.get_file_as_bytes(path)
+		var valid_backup_before: PackedByteArray = FileAccess.get_file_as_bytes(path + ".bak")
+		var promotion_renames: Array[Dictionary] = []
+		var promotion_rename: Callable = func(source: String, destination: String) -> int:
+			promotion_renames.append({"source": source, "destination": destination})
+			return ERR_CANT_OPEN
+		var promotion_report: Dictionary = SaveStoreScript.promote_backup(
+			path,
+			Callable(world, "_validate_world_save_payload"),
+			promotion_rename,
+			failing_inspector
+		)
+		_expect(not bool(promotion_report.get("ok", false)) and str(promotion_report.get("phase", "")) == "corrupt_archive_preflight", "Run 557 backup promotion propagates archive inspection failure")
+		_expect(promotion_renames.is_empty(), "Run 557 backup promotion performs no rename after archive inspection failure")
+		_expect(FileAccess.get_file_as_bytes(path) == corrupt_primary_before, "Run 557 backup promotion preserves corrupt Primary bytes")
+		_expect(FileAccess.get_file_as_bytes(path + ".bak") == valid_backup_before, "Run 557 backup promotion preserves valid Backup bytes")
+	else:
+		if corrupt_primary != null:
+			corrupt_primary.close()
+		if valid_backup != null:
+			valid_backup.close()
+	_cleanup_save_test_files(path)
+
+	# Writer backup archival: a corrupt Backup must remain byte-identical if
+	# its archive candidate inspection fails before any rename.
+	var writer_primary: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	var corrupt_backup: FileAccess = FileAccess.open(path + ".bak", FileAccess.WRITE)
+	_expect(writer_primary != null and corrupt_backup != null, "Run 557 creates writer Primary/Backup fixtures")
+	if writer_primary != null and corrupt_backup != null:
+		writer_primary.store_string(primary_text)
+		corrupt_backup.store_string("corrupt-backup-fixture")
+		writer_primary.close()
+		corrupt_backup.close()
+		var writer_primary_before: PackedByteArray = FileAccess.get_file_as_bytes(path)
+		var corrupt_backup_before: PackedByteArray = FileAccess.get_file_as_bytes(path + ".bak")
+		var writer_renames: Array[Dictionary] = []
+		var writer_rename: Callable = func(source: String, destination: String) -> int:
+			writer_renames.append({"source": source, "destination": destination})
+			return ERR_CANT_OPEN
+		var writer_report: Dictionary = SaveStoreScript.write_atomic(
+			path,
+			primary_text,
+			Callable(world, "_validate_world_save_payload"),
+			writer_rename,
+			failing_inspector
+		)
+		_expect(not bool(writer_report.get("ok", false)) and str(writer_report.get("phase", "")) == "backup_archive_preflight", "Run 557 writer propagates Backup archive inspection failure")
+		_expect(writer_renames.is_empty(), "Run 557 writer performs no rename after Backup archive inspection failure")
+		_expect(FileAccess.get_file_as_bytes(path) == writer_primary_before, "Run 557 writer preserves Primary bytes on Backup archive inspection failure")
+		_expect(FileAccess.get_file_as_bytes(path + ".bak") == corrupt_backup_before, "Run 557 writer preserves corrupt Backup bytes")
+	else:
+		if writer_primary != null:
+			writer_primary.close()
+		if corrupt_backup != null:
+			corrupt_backup.close()
+	_cleanup_save_test_files(path)
+
+
+	# Recovery: invalid Previous with a valid Backup must fail before archiving
+	# Previous or entering nested backup promotion.
+	var recovery_backup_path: String = path
+	var invalid_primary_file: FileAccess = FileAccess.open(recovery_backup_path, FileAccess.WRITE)
+	var invalid_previous_file: FileAccess = FileAccess.open(recovery_backup_path + ".previous", FileAccess.WRITE)
+	var recovery_backup_file: FileAccess = FileAccess.open(recovery_backup_path + ".bak", FileAccess.WRITE)
+	_expect(invalid_primary_file != null and invalid_previous_file != null and recovery_backup_file != null, "Run 558 creates invalid Primary/Previous and valid Backup fixtures")
+	if invalid_primary_file != null and invalid_previous_file != null and recovery_backup_file != null:
+		invalid_primary_file.store_string("invalid-primary-run558")
+		invalid_previous_file.store_string("invalid-previous-run558")
+		recovery_backup_file.store_string(primary_text)
+		invalid_primary_file.close()
+		invalid_previous_file.close()
+		recovery_backup_file.close()
+		var recovery_primary_before: PackedByteArray = FileAccess.get_file_as_bytes(recovery_backup_path)
+		var recovery_previous_before: PackedByteArray = FileAccess.get_file_as_bytes(recovery_backup_path + ".previous")
+		var recovery_backup_before: PackedByteArray = FileAccess.get_file_as_bytes(recovery_backup_path + ".bak")
+		var recovery_renames: Array[Dictionary] = []
+		var recovery_rename: Callable = func(source: String, destination: String) -> int:
+			recovery_renames.append({"source": source, "destination": destination})
+			return ERR_CANT_OPEN
+		var recovery_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+			recovery_backup_path,
+			Callable(world, "_validate_world_save_payload"),
+			recovery_rename,
+			failing_inspector
+		)
+		_expect(not bool(recovery_report.get("ok", false)) and bool(recovery_report.get("recovery_required", false)), "Run 558 recovery refuses invalid Previous archival before backup promotion")
+		_expect(recovery_renames.is_empty(), "Run 558 invalid Previous branch performs no rename after inspection failure")
+		_expect(FileAccess.get_file_as_bytes(recovery_backup_path) == recovery_primary_before, "Run 558 invalid Previous branch preserves Primary bytes")
+		_expect(FileAccess.get_file_as_bytes(recovery_backup_path + ".previous") == recovery_previous_before, "Run 558 invalid Previous branch preserves Previous bytes")
+		_expect(FileAccess.get_file_as_bytes(recovery_backup_path + ".bak") == recovery_backup_before, "Run 558 invalid Previous branch preserves Backup bytes")
+	else:
+		if invalid_primary_file != null:
+			invalid_primary_file.close()
+		if invalid_previous_file != null:
+			invalid_previous_file.close()
+		if recovery_backup_file != null:
+			recovery_backup_file.close()
+	_cleanup_save_test_files(recovery_backup_path)
+
+	# Recovery: invalid Primary plus valid Previous must not archive Primary
+	# when candidate inspection fails.
+	var restore_primary_file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	var valid_previous_file: FileAccess = FileAccess.open(path + ".previous", FileAccess.WRITE)
+	_expect(restore_primary_file != null and valid_previous_file != null, "Run 558 creates invalid Primary and valid Previous restore fixtures")
+	if restore_primary_file != null and valid_previous_file != null:
+		restore_primary_file.store_string("invalid-primary-before-restore-run558")
+		valid_previous_file.store_string(primary_text)
+		restore_primary_file.close()
+		valid_previous_file.close()
+		var restore_primary_before: PackedByteArray = FileAccess.get_file_as_bytes(path)
+		var restore_previous_before: PackedByteArray = FileAccess.get_file_as_bytes(path + ".previous")
+		var restore_renames: Array[Dictionary] = []
+		var restore_rename: Callable = func(source: String, destination: String) -> int:
+			restore_renames.append({"source": source, "destination": destination})
+			return ERR_CANT_OPEN
+		var restore_report: Dictionary = SaveStoreScript.recover_interrupted_write(
+			path,
+			Callable(world, "_validate_world_save_payload"),
+			restore_rename,
+			failing_inspector
+		)
+		_expect(not bool(restore_report.get("ok", false)) and bool(restore_report.get("recovery_required", false)), "Run 558 recovery refuses invalid Primary archival before Previous restoration")
+		_expect(restore_renames.is_empty(), "Run 558 invalid Primary branch performs no rename after inspection failure")
+		_expect(FileAccess.get_file_as_bytes(path) == restore_primary_before, "Run 558 invalid Primary branch preserves corrupt Primary bytes")
+		_expect(FileAccess.get_file_as_bytes(path + ".previous") == restore_previous_before, "Run 558 invalid Primary branch preserves valid Previous bytes")
+	else:
+		if restore_primary_file != null:
+			restore_primary_file.close()
+		if valid_previous_file != null:
+			valid_previous_file.close()
+	_cleanup_save_test_files(path)
+
+	# Writer: a corrupt Primary is staged and replaced by the verified new
+	# Primary before its old bytes need archiving. Permit those two staging
+	# renames, but reject any rename whose destination is a corrupt archive.
+	var writer_corrupt_primary: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	_expect(writer_corrupt_primary != null, "Run 558 creates corrupt Primary writer fixture")
+	if writer_corrupt_primary != null:
+		writer_corrupt_primary.store_string("corrupt-primary-before-writer-run558")
+		writer_corrupt_primary.close()
+		var corrupt_primary_bytes: PackedByteArray = FileAccess.get_file_as_bytes(path)
+		var writer_archive_renames: Array[Dictionary] = []
+		var writer_archive_rename: Callable = func(source: String, destination: String) -> int:
+			writer_archive_renames.append({"source": source, "destination": destination})
+			return DirAccess.rename_absolute(source, destination)
+		var writer_archive_report: Dictionary = SaveStoreScript.write_atomic(
+			path,
+			primary_text,
+			Callable(world, "_validate_world_save_payload"),
+			writer_archive_rename,
+			failing_inspector
+		)
+		var archive_rename_count: int = 0
+		for rename_call in writer_archive_renames:
+			if str(rename_call.get("destination", "")).contains(".corrupt."):
+				archive_rename_count += 1
+		_expect(not bool(writer_archive_report.get("ok", false)) and bool(writer_archive_report.get("recovery_required", false)), "Run 558 writer reports recovery required when corrupt Primary archive inspection fails")
+		_expect(archive_rename_count == 0, "Run 558 writer performs zero corrupt-archive renames after inspection failure")
+		_expect(writer_archive_renames.size() == 2, "Run 558 writer only performs the expected Primary staging and verified-temp promotion renames")
+		_expect(FileAccess.get_file_as_bytes(path) == primary_text.to_utf8_buffer(), "Run 558 writer leaves the newly verified Primary bytes intact")
+		_expect(FileAccess.get_file_as_bytes(path + ".previous") == corrupt_primary_bytes, "Run 558 writer preserves original corrupt Primary bytes in Previous")
+	_cleanup_save_test_files(path)
 
 
 func _test_archive_allocator_inspection_failure() -> void:

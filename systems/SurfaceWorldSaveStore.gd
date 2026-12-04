@@ -89,14 +89,14 @@ static func read_valid_file(path: String, payload_validator: Callable) -> Dictio
 		"envelope": decoded["envelope"].duplicate(true)
 	}
 
-static func write_atomic(path: String, envelope_text: String, payload_validator: Callable, rename_operation: Callable = Callable()) -> Dictionary:
+static func write_atomic(path: String, envelope_text: String, payload_validator: Callable, rename_operation: Callable = Callable(), entry_inspector: Callable = Callable()) -> Dictionary:
 	if not _is_supported_save_base_path(path):
 		return {"ok": false, "phase": "path_preflight", "reason": "unsupported_save_path"}
 	if envelope_text.is_empty() or not payload_validator.is_valid():
 		return {"ok": false, "phase": "preflight", "reason": "invalid_write_arguments"}
 	if _has_symlink_in_save_family(path):
 		return {"ok": false, "phase": "path_symlink", "reason": "save_paths_must_not_traverse_symbolic_links"}
-	var interrupted: Dictionary = recover_interrupted_write(path, payload_validator, rename_operation)
+	var interrupted: Dictionary = recover_interrupted_write(path, payload_validator, rename_operation, entry_inspector)
 	if not bool(interrupted.get("ok", false)):
 		return {"ok": false, "phase": "interrupted_write_recovery", "reason": str(interrupted.get("reason", "recovery_failed")), "recovery_required": true}
 	if not _remove_file_if_present(path + ".restore.tmp") or not _remove_file_if_present(path + ".bak.tmp"):
@@ -155,7 +155,7 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 						_remove_file_if_present(temp_path)
 						return {"ok": false, "phase": "backup_replace", "reason": "old_valid_backup_could_not_be_replaced"}
 				else:
-					var backup_archive_allocation: Dictionary = _unique_corrupt_archive_path(backup_path)
+					var backup_archive_allocation: Dictionary = _unique_corrupt_archive_path(backup_path, -1, entry_inspector)
 					if not bool(backup_archive_allocation.get("ok", false)):
 						_remove_file_if_present(backup_temp_path)
 						_remove_file_if_present(temp_path)
@@ -206,7 +206,7 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 			if not _remove_file_if_present(previous_path):
 				cleanup_warning = "old_primary_cleanup_failed"
 		else:
-			var archive_allocation: Dictionary = _unique_corrupt_archive_path(path)
+			var archive_allocation: Dictionary = _unique_corrupt_archive_path(path, -1, entry_inspector)
 			if not bool(archive_allocation.get("ok", false)):
 				return {"ok": false, "phase": "previous_archive_preflight", "reason": str(archive_allocation.get("reason", "archive_path_inspection_failed")), "recovery_required": true}
 			archive_path = str(archive_allocation.get("path", ""))
@@ -223,7 +223,7 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 		"warning": cleanup_warning
 	}
 
-static func promote_backup(path: String, payload_validator: Callable, rename_operation: Callable = Callable()) -> Dictionary:
+static func promote_backup(path: String, payload_validator: Callable, rename_operation: Callable = Callable(), entry_inspector: Callable = Callable()) -> Dictionary:
 	if not _is_supported_save_base_path(path):
 		return {"ok": false, "phase": "path_preflight", "reason": "unsupported_save_path"}
 	if _has_symlink_in_save_family(path):
@@ -251,7 +251,7 @@ static func promote_backup(path: String, payload_validator: Callable, rename_ope
 		return {"ok": false, "phase": "restore_verify", "reason": "backup_copy_verification_failed"}
 	var archive_path: String = ""
 	if FileAccess.file_exists(path):
-		var archive_allocation: Dictionary = _unique_corrupt_archive_path(path)
+		var archive_allocation: Dictionary = _unique_corrupt_archive_path(path, -1, entry_inspector)
 		if not bool(archive_allocation.get("ok", false)):
 			_remove_file_if_present(temp_path)
 			return {"ok": false, "phase": "corrupt_archive_preflight", "reason": str(archive_allocation.get("reason", "archive_path_inspection_failed"))}
@@ -277,7 +277,7 @@ static func promote_backup(path: String, payload_validator: Callable, rename_ope
 		}
 	return {"ok": true, "phase": "backup_promoted", "archive_path": archive_path, "backup_path": backup_path}
 
-static func recover_interrupted_write(path: String, payload_validator: Callable, rename_operation: Callable = Callable()) -> Dictionary:
+static func recover_interrupted_write(path: String, payload_validator: Callable, rename_operation: Callable = Callable(), entry_inspector: Callable = Callable()) -> Dictionary:
 	if not _is_supported_save_base_path(path):
 		return {"ok": false, "reason": "unsupported_save_path"}
 	if _has_symlink_in_save_family(path):
@@ -294,7 +294,7 @@ static func recover_interrupted_write(path: String, payload_validator: Callable,
 			if not _remove_file_if_present(previous_path):
 				return {"ok": false, "reason": "stale_previous_cleanup_failed"}
 			return {"ok": true, "phase": "primary_already_valid"}
-		var archive_allocation: Dictionary = _unique_corrupt_archive_path(path)
+		var archive_allocation: Dictionary = _unique_corrupt_archive_path(path, -1, entry_inspector)
 		if not bool(archive_allocation.get("ok", false)):
 			return {"ok": false, "reason": str(archive_allocation.get("reason", "archive_path_inspection_failed")), "recovery_required": true}
 		var archive_path: String = str(archive_allocation.get("path", ""))
@@ -307,20 +307,20 @@ static func recover_interrupted_write(path: String, payload_validator: Callable,
 		var backup_result: Dictionary = read_valid_file(path + ".bak", payload_validator)
 		if not bool(backup_result.get("ok", false)):
 			return {"ok": false, "reason": "neither_primary_previous_nor_backup_is_valid"}
-		var invalid_previous_allocation: Dictionary = _unique_corrupt_archive_path(path)
+		var invalid_previous_allocation: Dictionary = _unique_corrupt_archive_path(path, -1, entry_inspector)
 		if not bool(invalid_previous_allocation.get("ok", false)):
 			return {"ok": false, "reason": str(invalid_previous_allocation.get("reason", "archive_path_inspection_failed")), "recovery_required": true}
 		var invalid_previous_archive: String = str(invalid_previous_allocation.get("path", ""))
 		var archive_error: int = _rename_path(previous_path, invalid_previous_archive, rename_operation)
 		if archive_error != OK:
 			return {"ok": false, "reason": "invalid_previous_could_not_be_archived", "error": archive_error}
-		var backup_recovery: Dictionary = promote_backup(path, payload_validator, rename_operation)
+		var backup_recovery: Dictionary = promote_backup(path, payload_validator, rename_operation, entry_inspector)
 		if not bool(backup_recovery.get("ok", false)):
 			return {"ok": false, "reason": "verified_backup_recovery_failed", "recovery_required": true, "backup_recovery": backup_recovery}
 		return {"ok": true, "phase": "backup_recovered", "archive_path": invalid_previous_archive, "backup_recovery": backup_recovery}
 	var archive_path: String = ""
 	if FileAccess.file_exists(path):
-		var archive_allocation: Dictionary = _unique_corrupt_archive_path(path)
+		var archive_allocation: Dictionary = _unique_corrupt_archive_path(path, -1, entry_inspector)
 		if not bool(archive_allocation.get("ok", false)):
 			return {"ok": false, "reason": str(archive_allocation.get("reason", "archive_path_inspection_failed")), "recovery_required": true}
 		archive_path = str(archive_allocation.get("path", ""))
