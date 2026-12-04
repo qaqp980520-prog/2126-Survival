@@ -297,6 +297,7 @@ func _test_reserved_save_base_paths() -> void:
 
 
 func _test_save_path_symlink_guards() -> void:
+	_test_archive_allocator_inspection_failure()
 	var user_directory: DirAccess = DirAccess.open("user://")
 	_expect(user_directory != null, "open user data for save-path symlink tests")
 	if user_directory == null:
@@ -360,10 +361,7 @@ func _test_save_path_symlink_guards() -> void:
 			var allocated_candidate: Dictionary = SaveStoreScript._unique_corrupt_archive_path(archive_base, 1770000000)
 			_expect(bool(allocated_candidate.get("ok", false)) and str(allocated_candidate.get("path", "")) == first_candidate + ".1", "corrupt-archive allocator skips a dangling symlink candidate")
 			_expect(user_directory.is_link(dangling_link_name), "dangling symlink remains present after archive-name allocation")
-			var inspection_failure: Callable = func(_candidate: String) -> Dictionary:
-				return {"ok": false, "reason": "injected_parent_open_failure"}
-			var failed_allocation: Dictionary = SaveStoreScript._unique_corrupt_archive_path(archive_base, 1770000000, inspection_failure)
-			_expect(not bool(failed_allocation.get("ok", false)) and str(failed_allocation.get("detail", "")) == "injected_parent_open_failure", "archive allocator fails closed when parent inspection fails")
+			user_directory.remove(dangling_link_name)
 			user_directory.remove(dangling_link_name)
 	if direct_link_error == OK:
 		var direct_path: String = "user://" + direct_link_name
@@ -375,6 +373,13 @@ func _test_save_path_symlink_guards() -> void:
 		user_directory.remove(direct_link_name)
 	_cleanup_save_test_files(direct_target)
 
+
+func _test_archive_allocator_inspection_failure() -> void:
+	var archive_base: String = "user://run550_fail_closed_archive"
+	var inspection_failure: Callable = func(_candidate: String) -> Dictionary:
+		return {"ok": false, "reason": "injected_parent_open_failure"}
+	var failed_allocation: Dictionary = SaveStoreScript._unique_corrupt_archive_path(archive_base, 1770000000, inspection_failure)
+	_expect(not bool(failed_allocation.get("ok", false)) and str(failed_allocation.get("detail", "")) == "injected_parent_open_failure", "archive allocator fails closed when parent inspection fails without symlink privileges")
 
 func _inventory_count(item_id: String) -> int:
 	var payload: Dictionary = world.inventory_bridge.call("serialize_inventory")
