@@ -155,7 +155,12 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 						_remove_file_if_present(temp_path)
 						return {"ok": false, "phase": "backup_replace", "reason": "old_valid_backup_could_not_be_replaced"}
 				else:
-					backup_archive_path = _unique_corrupt_archive_path(backup_path)
+					var backup_archive_allocation: Dictionary = _unique_corrupt_archive_path(backup_path)
+					if not bool(backup_archive_allocation.get("ok", false)):
+						_remove_file_if_present(backup_temp_path)
+						_remove_file_if_present(temp_path)
+						return {"ok": false, "phase": "backup_archive_preflight", "reason": str(backup_archive_allocation.get("reason", "archive_path_inspection_failed"))}
+					backup_archive_path = str(backup_archive_allocation.get("path", ""))
 					var backup_archive_error: int = _rename_path(backup_path, backup_archive_path, rename_operation)
 					if backup_archive_error != OK:
 						_remove_file_if_present(backup_temp_path)
@@ -201,7 +206,10 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 			if not _remove_file_if_present(previous_path):
 				cleanup_warning = "old_primary_cleanup_failed"
 		else:
-			archive_path = _unique_corrupt_archive_path(path)
+			var archive_allocation: Dictionary = _unique_corrupt_archive_path(path)
+			if not bool(archive_allocation.get("ok", false)):
+				return {"ok": false, "phase": "previous_archive_preflight", "reason": str(archive_allocation.get("reason", "archive_path_inspection_failed")), "recovery_required": true}
+			archive_path = str(archive_allocation.get("path", ""))
 			var archive_error: int = _rename_path(previous_path, archive_path, rename_operation)
 			if archive_error != OK:
 				archive_path = previous_path
@@ -243,7 +251,11 @@ static func promote_backup(path: String, payload_validator: Callable, rename_ope
 		return {"ok": false, "phase": "restore_verify", "reason": "backup_copy_verification_failed"}
 	var archive_path: String = ""
 	if FileAccess.file_exists(path):
-		archive_path = _unique_corrupt_archive_path(path)
+		var archive_allocation: Dictionary = _unique_corrupt_archive_path(path)
+		if not bool(archive_allocation.get("ok", false)):
+			_remove_file_if_present(temp_path)
+			return {"ok": false, "phase": "corrupt_archive_preflight", "reason": str(archive_allocation.get("reason", "archive_path_inspection_failed"))}
+		archive_path = str(archive_allocation.get("path", ""))
 		var archive_error: int = _rename_path(path, archive_path, rename_operation)
 		if archive_error != OK:
 			_remove_file_if_present(temp_path)
@@ -292,7 +304,10 @@ static func recover_interrupted_write(path: String, payload_validator: Callable,
 		var backup_result: Dictionary = read_valid_file(path + ".bak", payload_validator)
 		if not bool(backup_result.get("ok", false)):
 			return {"ok": false, "reason": "neither_primary_previous_nor_backup_is_valid"}
-		var invalid_previous_archive: String = _unique_corrupt_archive_path(path)
+		var invalid_previous_allocation: Dictionary = _unique_corrupt_archive_path(path)
+		if not bool(invalid_previous_allocation.get("ok", false)):
+			return {"ok": false, "reason": str(invalid_previous_allocation.get("reason", "archive_path_inspection_failed")), "recovery_required": true}
+		var invalid_previous_archive: String = str(invalid_previous_allocation.get("path", ""))
 		var archive_error: int = _rename_path(previous_path, invalid_previous_archive, rename_operation)
 		if archive_error != OK:
 			return {"ok": false, "reason": "invalid_previous_could_not_be_archived", "error": archive_error}
@@ -302,7 +317,10 @@ static func recover_interrupted_write(path: String, payload_validator: Callable,
 		return {"ok": true, "phase": "backup_recovered", "archive_path": invalid_previous_archive, "backup_recovery": backup_recovery}
 	var archive_path: String = ""
 	if FileAccess.file_exists(path):
-		archive_path = _unique_corrupt_archive_path(path)
+		var archive_allocation: Dictionary = _unique_corrupt_archive_path(path)
+		if not bool(archive_allocation.get("ok", false)):
+			return {"ok": false, "reason": str(archive_allocation.get("reason", "archive_path_inspection_failed")), "recovery_required": true}
+		archive_path = str(archive_allocation.get("path", ""))
 		var archive_error: int = _rename_path(path, archive_path, rename_operation)
 		if archive_error != OK:
 			return {"ok": false, "reason": "invalid_primary_could_not_be_archived", "error": archive_error}
@@ -386,19 +404,33 @@ static func _remove_file_if_present(path: String) -> bool:
 		return true
 	return DirAccess.remove_absolute(absolute_path) == OK
 
-static func _unique_corrupt_archive_path(path: String, timestamp_unix: int = -1) -> String:
+static func _unique_corrupt_archive_path(path: String, timestamp_unix: int = -1, entry_inspector: Callable = Callable()) -> Dictionary:
 	var archive_timestamp: int = timestamp_unix if timestamp_unix > 0 else int(Time.get_unix_time_from_system())
 	var base_path: String = path + ".corrupt." + str(archive_timestamp)
-	var candidate: String = base_path
-	var suffix: int = 1
-	while FileAccess.file_exists(candidate) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(candidate)) or _path_entry_is_symlink(candidate):
-		candidate = base_path + "." + str(suffix)
-		suffix += 1
-	return candidate
+	var suffix: int = 0
+	const MAX_ARCHIVE_CANDIDATES: int = 10000
+	while suffix < MAX_ARCHIVE_CANDIDATES:
+		var candidate: String = base_path if suffix == 0 else base_path + "." + str(suffix)
+		if FileAccess.file_exists(candidate) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(candidate)):
+			suffix += 1
+			continue
+		var inspection: Dictionary = _path_entry_is_symlink(candidate, entry_inspector)
+		if not bool(inspection.get("ok", false)):
+			return {"ok": false, "reason": "archive_candidate_inspection_failed", "candidate": candidate, "detail": str(inspection.get("reason", "unknown"))}
+		if bool(inspection.get("is_link", false)):
+			suffix += 1
+			continue
+		return {"ok": true, "path": candidate}
+	return {"ok": false, "reason": "archive_candidate_limit_exceeded", "limit": MAX_ARCHIVE_CANDIDATES}
 
-static func _path_entry_is_symlink(path: String) -> bool:
+static func _path_entry_is_symlink(path: String, entry_inspector: Callable = Callable()) -> Dictionary:
+	if entry_inspector.is_valid():
+		var injected: Variant = entry_inspector.call(path)
+		if not (injected is Dictionary):
+			return {"ok": false, "reason": "invalid_injected_inspection_result"}
+		return injected.duplicate(true)
 	var absolute_path: String = ProjectSettings.globalize_path(path)
 	var parent_directory: DirAccess = DirAccess.open(absolute_path.get_base_dir())
 	if parent_directory == null:
-		return false
-	return parent_directory.is_link(absolute_path.get_file())
+		return {"ok": false, "reason": "archive_parent_directory_unavailable", "error": DirAccess.get_open_error()}
+	return {"ok": true, "is_link": parent_directory.is_link(absolute_path.get_file())}
