@@ -294,7 +294,10 @@ static func recover_interrupted_write(path: String, payload_validator: Callable,
 			if not _remove_file_if_present(previous_path):
 				return {"ok": false, "reason": "stale_previous_cleanup_failed"}
 			return {"ok": true, "phase": "primary_already_valid"}
-		var archive_path: String = _unique_corrupt_archive_path(path)
+		var archive_allocation: Dictionary = _unique_corrupt_archive_path(path)
+		if not bool(archive_allocation.get("ok", false)):
+			return {"ok": false, "reason": str(archive_allocation.get("reason", "archive_path_inspection_failed")), "recovery_required": true}
+		var archive_path: String = str(archive_allocation.get("path", ""))
 		var archive_error: int = _rename_path(previous_path, archive_path, rename_operation)
 		if archive_error != OK:
 			return {"ok": false, "reason": "invalid_previous_could_not_be_archived", "error": archive_error}
