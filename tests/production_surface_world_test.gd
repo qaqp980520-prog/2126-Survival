@@ -167,6 +167,7 @@ func _run() -> void:
 	buttons["forward"].emit_signal("button_up")
 	_expect(not directions.has("forward"), "touch release clears virtual input")
 	_test_world_save_recovery_gate(save_payload, now + 6)
+	_test_recovery_archive_inspector_propagation()
 	_test_world_object_json_numeric_variants()
 	await _test_world_recovery_snapshot_comparison()
 	await _test_durable_save_load(now + 7)
@@ -372,6 +373,50 @@ func _test_save_path_symlink_guards() -> void:
 		_expect(FileAccess.get_file_as_string(direct_target) == "protected-direct-file-bytes", "direct-file-symlink rejection preserves target bytes")
 		user_directory.remove(direct_link_name)
 	_cleanup_save_test_files(direct_target)
+
+
+
+func _test_recovery_archive_inspector_propagation() -> void:
+	var path: String = "user://run557_recovery_inspector.json"
+	_cleanup_save_test_files(path)
+	var valid_payload: Dictionary = world.call("serialize_stream_state")
+	var envelope: Dictionary = SaveStoreScript.build_envelope(valid_payload, 1770000557)
+	var primary_text: String = SaveStoreScript.encode_envelope(envelope)
+	var primary_file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	_expect(primary_file != null, "Run 557 creates a valid primary fixture")
+	if primary_file == null:
+		return
+	primary_file.store_string(primary_text)
+	primary_file.close()
+	var previous_text: String = "invalid-previous-fixture"
+	var previous_file: FileAccess = FileAccess.open(path + ".previous", FileAccess.WRITE)
+	_expect(previous_file != null, "Run 557 creates an invalid previous fixture")
+	if previous_file == null:
+		_cleanup_save_test_files(path)
+		return
+	previous_file.store_string(previous_text)
+	previous_file.close()
+
+	var rename_calls: Array[Dictionary] = []
+	var counting_rename: Callable = func(source: String, destination: String) -> int:
+		rename_calls.append({"source": source, "destination": destination})
+		return ERR_CANT_OPEN
+	var failing_inspector: Callable = func(_candidate: String) -> Dictionary:
+		return {"ok": false, "reason": "run557_injected_inspection_failure"}
+
+	var primary_before: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	var previous_before: PackedByteArray = FileAccess.get_file_as_bytes(path + ".previous")
+	var report: Dictionary = SaveStoreScript.recover_interrupted_write(
+		path,
+		Callable(world, "_validate_world_save_payload"),
+		counting_rename,
+		failing_inspector
+	)
+	_expect(not bool(report.get("ok", false)) and bool(report.get("recovery_required", false)), "Run 557 recovery propagates archive inspection failure")
+	_expect(rename_calls.is_empty(), "Run 557 recovery performs no rename when invalid previous archive inspection fails")
+	_expect(FileAccess.get_file_as_bytes(path) == primary_before, "Run 557 recovery preserves primary bytes on archive inspection failure")
+	_expect(FileAccess.get_file_as_bytes(path + ".previous") == previous_before, "Run 557 recovery preserves previous bytes on archive inspection failure")
+	_cleanup_save_test_files(path)
 
 
 func _test_archive_allocator_inspection_failure() -> void:
