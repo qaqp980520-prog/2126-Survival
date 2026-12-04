@@ -39,3 +39,15 @@ No new plugin, Autoload, ProjectSettings, scene, save schema, third-party depend
 ## Next
 
 Run focused Save Validation and Godot 4.3 Full Compatibility Gate on the exact PR HEAD. Inspect complete logs, confirm all six failure guards execute before rename, and obtain independent review. Keep this PR Draft and unmerged pending parent-first review.
+
+
+## Run 557 — public recovery inspector propagation
+
+- Branch: `test/save-archive-inspector-propagation-run557`, based on exact previously tested PR #497 HEAD `299d592d35a3969571c6e9ecd58803d287c21093`.
+- Added optional trailing `entry_inspector: Callable` parameters to `write_atomic()`, `promote_backup()`, and `recover_interrupted_write()`, preserving existing positional call compatibility.
+- Passed the inspector through writer-triggered recovery, all six archive allocator call sites, and recovery-triggered backup promotion.
+- Added a deterministic public-API regression for the valid-primary / invalid-previous recovery branch. It injects inspection failure and a counting rename callback, then asserts zero rename calls and byte-for-byte preservation of Primary and Previous.
+- Existing callers remain source-compatible because the new parameter is optional and appended after `rename_operation`.
+- Dependencies/import: existing Godot 4 Callable, Dictionary, FileAccess and DirAccess APIs; no new dependencies or import steps.
+- Validation: static transformation and diff review only. Godot runtime and CI have not yet run for this branch.
+- Remaining: add corresponding caller-level tests for the other five archive branches; run focused Save Validation and Full Compatibility Gate; review nested recovery semantics; no-replace race and fsync durability remain separate unresolved work.
