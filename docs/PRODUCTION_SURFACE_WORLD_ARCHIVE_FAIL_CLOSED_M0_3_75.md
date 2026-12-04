@@ -41,6 +41,16 @@ No new plugin, Autoload, ProjectSettings, scene, save schema, third-party depend
 Run focused Save Validation and Godot 4.3 Full Compatibility Gate on the exact PR HEAD. Inspect complete logs, confirm all six failure guards execute before rename, and obtain independent review. Keep this PR Draft and unmerged pending parent-first review.
 
 
+## Run 558 — remaining archive caller fault-injection coverage
+
+- Added public recovery tests for invalid Previous with valid Backup and invalid Primary with valid Previous. Both inject an archive-entry inspection failure and assert no rename plus byte-for-byte preservation of Primary, Previous and Backup as applicable.
+- Added the remaining writer corrupt-Primary archival scenario. The test permits exactly the expected Primary-to-Previous staging and verified-temp-to-Primary promotion operations, but asserts zero rename calls targeting a .corrupt archive and verifies the new Primary and original corrupt Previous bytes.
+- Together with the three Run 557 cases, the regression suite now exercises all six archive allocator call sites across the public writer, backup promotion and interrupted-write recovery APIs.
+- Dependencies/import unchanged: Godot 4 Callable, Dictionary, FileAccess and DirAccess; no new plugins, settings, scenes, schema or import steps.
+- Validation for the new exact HEAD is pending; no pass is claimed until its Save Validation and Godot Full Compatibility workflows complete. The test changes are statically reviewed only in this record.
+- Remaining engineering risks: check-then-rename race, native no-replace rename, OS fsync, directory durability and physical power-loss behavior remain unresolved/unproven.
+
+
 ## Run 557 — public recovery inspector propagation
 
 - Branch: `test/save-archive-inspector-propagation-run557`, based on exact previously tested PR #497 HEAD `299d592d35a3969571c6e9ecd58803d287c21093`.
