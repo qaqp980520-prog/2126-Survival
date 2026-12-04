@@ -357,9 +357,13 @@ func _test_save_path_symlink_guards() -> void:
 	else:
 		_expect(dangling_link_error == OK, "create a dangling symlink at the first corrupt-archive candidate")
 		if dangling_link_error == OK:
-			var allocated_candidate: String = SaveStoreScript._unique_corrupt_archive_path(archive_base, 1770000000)
-			_expect(allocated_candidate == first_candidate + ".1", "corrupt-archive allocator skips a dangling symlink candidate")
+			var allocated_candidate: Dictionary = SaveStoreScript._unique_corrupt_archive_path(archive_base, 1770000000)
+			_expect(bool(allocated_candidate.get("ok", false)) and str(allocated_candidate.get("path", "")) == first_candidate + ".1", "corrupt-archive allocator skips a dangling symlink candidate")
 			_expect(user_directory.is_link(dangling_link_name), "dangling symlink remains present after archive-name allocation")
+			var inspection_failure: Callable = func(_candidate: String) -> Dictionary:
+				return {"ok": false, "reason": "injected_parent_open_failure"}
+			var failed_allocation: Dictionary = SaveStoreScript._unique_corrupt_archive_path(archive_base, 1770000000, inspection_failure)
+			_expect(not bool(failed_allocation.get("ok", false)) and str(failed_allocation.get("detail", "")) == "injected_parent_open_failure", "archive allocator fails closed when parent inspection fails")
 			user_directory.remove(dangling_link_name)
 	if direct_link_error == OK:
 		var direct_path: String = "user://" + direct_link_name
