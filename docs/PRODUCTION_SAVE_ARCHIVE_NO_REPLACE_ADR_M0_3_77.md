@@ -68,8 +68,24 @@ Documentation-only. No new runtime dependency, plugin, GDExtension, Autoload, Pr
 - Source-reviewed against PR #498 exact HEAD `6b1ac65ed89bcce2d6a1fd0e5f77dc3871b40f39`.
 - Documentation claims checked against the linked Godot 4.3, Linux man-pages, Apple Developer and Microsoft Learn references.
 - No code or Godot runtime test is part of this ADR.
-- Parent PR #498 exact-head CI remains the evidence for M0.3.76 only; it does not validate this proposed backend.
+- PR #499 exact-head Godot Full Compatibility Gate [47458101076](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/47458101076) completed successfully: 553 steps successful, 0 failed, 0 skipped. This validates the documentation PR's repository workflow only, not a native backend or race behavior.
+- Parent PR #498 exact-head CI remains evidence for M0.3.76 only; it does not validate this proposed backend.
+
+## Repository integration readiness audit — Run 562
+
+- Audited the complete recursive Git tree at PR #498 base HEAD `6b1ac65ed89bcce2d6a1fd0e5f77dc3871b40f39`: 1,511 entries; GitHub reported `truncated=false`.
+- No `.gdextension`, C/C++/Objective-C/Objective-C++/Rust source, `CMakeLists.txt`, `SConstruct`, `SCsub`, `Cargo.toml`, `meson.build`, or `.gitmodules` entry exists anywhere in that tree.
+- Root `project.godot` blob `bcbe4cfddefa70571cb74d8649a25a4ae229908b` is a 430-byte Godot 4 project config naming `world/SurfaceWorld.tscn` as the main scene and setting display/rendering options; it contains no native-extension configuration.
+- Core tree counts: `systems/` 38 entries, `tests/` 129, `scripts/` 1, `world/` 2, `docs/` 104. The repository is currently GDScript/Godot-project oriented; a native extension toolchain is not present in the audited tree.
+- Consequence: do not start by adding a guessed GDExtension binary or assuming an existing C++ build pipeline. Native implementation requires a separately reviewed toolchain decision (godot-cpp/GDExtension version, compiler/build system, platform ABI/export packaging, CI build matrix, and distribution of binaries). Until that exists, the production archive path must not claim no-replace support and must not fall back to overwrite-capable Godot rename.
+- Audit limitation: the tree was taken from PR #498's exact base commit, not from a later native-integration branch. It is complete for that commit; future branches may add build infrastructure.
 
 ## Next
 
-Implement the narrow archive-move abstraction on a child branch, add deterministic collision injection, then build and test native backends per export platform. Keep this ADR and PR Draft until those tests and independent review pass.
+1. Decide and document the minimal supported native build matrix before writing backend code; do not claim mobile support merely because an OS API exists.
+2. Establish a reproducible GDExtension/toolchain build and export pipeline for one target first, with exact dependency/version pins.
+3. Implement the archive-only no-replace primitive behind a narrow injectable interface; preserve ordinary staging/replacement rename behavior.
+4. Add deterministic collision injection after inspection and before move; assert source bytes and competitor sentinel bytes remain unchanged on collision.
+5. Map destination-exists, unsupported primitive/filesystem, cross-device, permission, and generic I/O errors distinctly.
+6. Run exact-head focused Save Validation and full Godot 4.3 gate, then native tests for each shipped target. Unsupported targets fail closed.
+7. Keep PR #499 Draft until implementation, platform tests and independent review pass.
