@@ -25,6 +25,11 @@ func _initialize() -> void:
     _write_bytes(source_path, "ORIGINAL-CORRUPT-BYTES")
     _write_bytes(competitor_path, "COMPETITOR-SENTINEL")
 
+    var relative_path_result: Dictionary = native_instance.call(
+        "move_archive_no_replace", "relative-source.bin", "relative-target.bin"
+    )
+    assert(relative_path_result.get("status", "") == "invalid_path", "Relative paths were not rejected")
+
     var collision: Dictionary = native_instance.call(
         "move_archive_no_replace", source_path, competitor_path
     )
