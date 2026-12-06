@@ -8,11 +8,9 @@ func _initialize() -> void:
         "GDExtension load failed with status: %s" % load_result
     )
     assert(ClassDB.class_exists("SaveArchiveNative"), "SaveArchiveNative class was not registered")
-    var reported_backend: Variant = ClassDB.class_call_static(
-        "SaveArchiveNative",
-        "backend_name",
-        []
-    )
+    var native_instance: Object = ClassDB.instantiate("SaveArchiveNative")
+    assert(native_instance != null, "SaveArchiveNative could not be instantiated")
+    var reported_backend: Variant = native_instance.call("backend_name")
     assert(
         reported_backend == "linux_gdextension_bootstrap",
         "Unexpected bootstrap identity: %s" % reported_backend
