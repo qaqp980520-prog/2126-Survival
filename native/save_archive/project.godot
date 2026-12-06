@@ -1,4 +1,4 @@
-; Minimal isolated project used only by the native GDExtension CI smoke test.
+; Isolated project used only by the native GDExtension CI smoke test.
 config_version=5
 
 [application]

@@ -84,4 +84,4 @@ jobs:
       - name: Load extension and call registered method in Godot 4.3
         run: |
           set -euxo pipefail
-          /tmp/godot-4.3/Godot_v4.3-stable_linux.x86_64 --headless --path native/save_archive/tests/headless --script res://smoke.gd
+          /tmp/godot-4.3/Godot_v4.3-stable_linux.x86_64 --headless --path native/save_archive --script res://tests/headless/smoke.gd
