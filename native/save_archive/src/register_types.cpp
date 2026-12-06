@@ -48,7 +48,8 @@ public:
 #if defined(__linux__) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
         if (source_absolute.is_empty() || destination_absolute.is_empty() ||
             !source_absolute.begins_with("/") || !destination_absolute.begins_with("/") ||
-            source_absolute == destination_absolute) {
+            source_absolute == destination_absolute ||
+            source_absolute.get_base_dir() != destination_absolute.get_base_dir()) {
             return _move_result(false, "invalid_path", EINVAL);
         }
 
