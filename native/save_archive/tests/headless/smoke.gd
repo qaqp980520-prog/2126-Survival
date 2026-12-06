@@ -1,7 +1,7 @@
 extends SceneTree
 
 func _initialize() -> void:
-    var extension_path := "res://native/save_archive/save_archive_native.gdextension"
+    var extension_path := "res://save_archive_native.gdextension"
     var load_result: int = GDExtensionManager.load_extension(extension_path)
     assert(
         load_result == GDExtensionManager.LOAD_STATUS_OK,
