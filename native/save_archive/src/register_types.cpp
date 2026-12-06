@@ -16,7 +16,7 @@ protected:
 
 public:
     static String backend_name() {
-        return "linux_renameat2_noreplace";
+        return "linux_gdextension_bootstrap";
     }
 };
 
