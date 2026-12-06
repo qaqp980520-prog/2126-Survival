@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+import os
+
+env = Environment(tools=["default"], PLATFORM="")
+env = SConscript("godot-cpp/SConstruct", {"api_version": "4.3", "env": env})
+env.Append(CPPPATH=["src"])
+sources = Glob("src/*.cpp")
+suffix = env["suffix"].replace(".dev", "").replace(".universal", "")
+library_name = "{}save_archive_native{}{}".format(
+    env.subst("$SHLIBPREFIX"), suffix, env.subst("$SHLIBSUFFIX")
+)
+library = env.SharedLibrary("bin/linux/" + library_name, source=sources)
+Default(library)
