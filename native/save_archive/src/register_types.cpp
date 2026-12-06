@@ -10,12 +10,11 @@ class SaveArchiveNative : public RefCounted {
 
 protected:
     static void _bind_methods() {
-        ClassDB::bind_static_method("SaveArchiveNative",
-            D_METHOD("backend_name"), &SaveArchiveNative::backend_name);
+        ClassDB::bind_method(D_METHOD("backend_name"), &SaveArchiveNative::backend_name);
     }
 
 public:
-    static String backend_name() {
+    String backend_name() const {
         return "linux_gdextension_bootstrap";
     }
 };
