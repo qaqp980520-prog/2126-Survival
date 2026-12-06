@@ -3,12 +3,14 @@ name: Native Toolchain Probe
 on:
   push:
     branches:
-      - build/native-toolchain-probe-run570
+      - build/minimal-gdextension-run571
     paths:
       - .github/workflows/native-toolchain-probe.yml
+      - native/save_archive/**
   pull_request:
     paths:
       - .github/workflows/native-toolchain-probe.yml
+      - native/save_archive/**
   workflow_dispatch:
 
 permissions:
@@ -16,7 +18,7 @@ permissions:
 
 jobs:
   godot-cpp-linux-build:
-    name: Build pinned godot-cpp for Godot 4.3 (Linux x86_64)
+    name: Build and load Godot 4.3 GDExtension (Linux x86_64)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -26,7 +28,7 @@ jobs:
       - name: Install native prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install --yes build-essential git python3 python3-pip
+          sudo apt-get install --yes build-essential git python3 python3-pip unzip wget
           python3 -m pip install --break-system-packages "scons==4.8.1"
 
       - name: Record exact build environment
@@ -44,13 +46,42 @@ jobs:
       - name: Fetch immutable godot-cpp source
         run: |
           set -euxo pipefail
-          git clone --no-checkout https://github.com/godotengine/godot-cpp.git .native-godot-cpp
-          git -C .native-godot-cpp checkout --detach 507ed9d840c01a3c5b2a39af8bb4000bfac30bf5
-          test "$(git -C .native-godot-cpp rev-parse HEAD)" = "507ed9d840c01a3c5b2a39af8bb4000bfac30bf5"
+          git clone --no-checkout https://github.com/godotengine/godot-cpp.git native/save_archive/godot-cpp
+          git -C native/save_archive/godot-cpp checkout --detach 507ed9d840c01a3c5b2a39af8bb4000bfac30bf5
+          test "$(git -C native/save_archive/godot-cpp rev-parse HEAD)" = "507ed9d840c01a3c5b2a39af8bb4000bfac30bf5"
 
-      - name: Build Godot 4.3 x86_64 bindings
-        working-directory: .native-godot-cpp
+      - name: Build Godot 4.3 debug bindings
+        working-directory: native/save_archive/godot-cpp
         run: |
           set -euxo pipefail
           scons platform=linux target=template_debug api_version=4.3 arch=x86_64 -j2
           find bin -type f -name '*.a' -print -quit | grep -q .
+
+      - name: Build Godot 4.3 release bindings
+        working-directory: native/save_archive/godot-cpp
+        run: |
+          set -euxo pipefail
+          scons platform=linux target=template_release api_version=4.3 arch=x86_64 -j2
+          find bin -type f -name '*release*.a' -print -quit | grep -q .
+
+      - name: Build project GDExtension debug and release
+        working-directory: native/save_archive
+        run: |
+          set -euxo pipefail
+          scons platform=linux target=template_debug arch=x86_64 -j2
+          test -s bin/linux/libsave_archive_native.linux.template_debug.x86_64.so
+          scons platform=linux target=template_release arch=x86_64 -j2
+          test -s bin/linux/libsave_archive_native.linux.template_release.x86_64.so
+
+      - name: Download official Godot 4.3 headless-capable editor
+        run: |
+          set -euxo pipefail
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -O /tmp/godot-4.3.zip
+          unzip -q /tmp/godot-4.3.zip -d /tmp/godot-4.3
+          chmod +x /tmp/godot-4.3/Godot_v4.3-stable_linux.x86_64
+          /tmp/godot-4.3/Godot_v4.3-stable_linux.x86_64 --headless --version
+
+      - name: Load extension and call registered method in Godot 4.3
+        run: |
+          set -euxo pipefail
+          /tmp/godot-4.3/Godot_v4.3-stable_linux.x86_64 --headless --path native/save_archive/tests/headless --script res://smoke.gd

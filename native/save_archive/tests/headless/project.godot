@@ -1,0 +1,6 @@
+; Minimal isolated project used only by the native GDExtension CI smoke test.
+config_version=5
+
+[application]
+config/name="Save Archive Native Smoke"
+config/features=PackedStringArray("4.3")
