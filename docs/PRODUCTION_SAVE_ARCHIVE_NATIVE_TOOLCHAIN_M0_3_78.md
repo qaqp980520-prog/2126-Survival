@@ -71,3 +71,15 @@ Also test same-directory success, missing source, permission failure where repro
 ## Validation status for this decision
 
 Documentation-only. No native compiler, SCons build, GDExtension load, Godot runtime test, or OS-level race test was executed in this change. The parent PR #499 documentation workflow is not evidence for a native implementation.
+
+## Run 570 — observed CI runner baseline (2026-12-06)
+
+The existing exact-head Godot validation run [47496591513](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/47496591513), job `145600987522`, was inspected from its decoded job log:
+
+- GitHub-hosted runner image: `ubuntu-26.04`.
+- Runner image release: `20261129.15.1` (runner-images release `ubuntu26/20261129.15`).
+- Installed engine reported by the job: `Godot Engine v4.3.stable.official.77dcf97d8`.
+- The existing job validates the Godot project; it does **not** invoke GCC/G++, SCons, compile a GDExtension, or load a native library. Therefore it supplies no evidence for the native compiler or SCons version, and it is not a native-build gate.
+- The runner image release is now an observed baseline, not yet a reproducible pin: the workflow currently uses the hosted image label and does not assert the image release at runtime. Before adopting the native toolchain, add a dedicated build job that prints and validates `gcc --version`, `g++ --version`, `python3 --version`, and `scons --version`, then pins the chosen versions (or a digest-pinned build container).
+
+This is an evidence-only documentation update. It does not change the runner, dependencies, project files, native implementation, or validation coverage. Native compilation, extension loading, and race tests remain unexecuted.
