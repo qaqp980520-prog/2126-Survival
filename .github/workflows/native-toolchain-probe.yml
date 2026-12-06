@@ -1,0 +1,56 @@
+name: Native Toolchain Probe
+
+on:
+  push:
+    branches:
+      - build/native-toolchain-probe-run570
+    paths:
+      - .github/workflows/native-toolchain-probe.yml
+  pull_request:
+    paths:
+      - .github/workflows/native-toolchain-probe.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  godot-cpp-linux-build:
+    name: Build pinned godot-cpp for Godot 4.3 (Linux x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Install native prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential git python3 python3-pip
+          python3 -m pip install --break-system-packages "scons==4.8.1"
+
+      - name: Record exact build environment
+        run: |
+          set -euxo pipefail
+          uname -a
+          lsb_release -a
+          gcc --version
+          g++ --version
+          python3 --version
+          python3 -m pip show scons
+          scons --version
+          git --version
+
+      - name: Fetch immutable godot-cpp source
+        run: |
+          set -euxo pipefail
+          git clone --no-checkout https://github.com/godotengine/godot-cpp.git .native-godot-cpp
+          git -C .native-godot-cpp checkout --detach 507ed9d840c01a3c5b2a39af8bb4000bfac30bf5
+          test "$(git -C .native-godot-cpp rev-parse HEAD)" = "507ed9d840c01a3c5b2a39af8bb4000bfac30bf5"
+
+      - name: Build Godot 4.3 x86_64 bindings
+        working-directory: .native-godot-cpp
+        run: |
+          set -euxo pipefail
+          scons platform=linux target=template_debug api_version=4.3 arch=x86_64 -j2
+          find bin -type f -name '*.a' -print -quit | grep -q .
