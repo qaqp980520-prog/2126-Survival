@@ -50,19 +50,28 @@ jobs:
           git -C native/save_archive/godot-cpp checkout --detach 507ed9d840c01a3c5b2a39af8bb4000bfac30bf5
           test "$(git -C native/save_archive/godot-cpp rev-parse HEAD)" = "507ed9d840c01a3c5b2a39af8bb4000bfac30bf5"
 
-      - name: Build Godot 4.3 x86_64 bindings
+      - name: Build Godot 4.3 debug bindings
         working-directory: native/save_archive/godot-cpp
         run: |
           set -euxo pipefail
           scons platform=linux target=template_debug api_version=4.3 arch=x86_64 -j2
           find bin -type f -name '*.a' -print -quit | grep -q .
 
-      - name: Build project GDExtension
+      - name: Build Godot 4.3 release bindings
+        working-directory: native/save_archive/godot-cpp
+        run: |
+          set -euxo pipefail
+          scons platform=linux target=template_release api_version=4.3 arch=x86_64 -j2
+          find bin -type f -name '*release*.a' -print -quit | grep -q .
+
+      - name: Build project GDExtension debug and release
         working-directory: native/save_archive
         run: |
           set -euxo pipefail
           scons platform=linux target=template_debug arch=x86_64 -j2
           test -s bin/linux/libsave_archive_native.linux.template_debug.x86_64.so
+          scons platform=linux target=template_release arch=x86_64 -j2
+          test -s bin/linux/libsave_archive_native.linux.template_release.x86_64.so
 
       - name: Download official Godot 4.3 headless-capable editor
         run: |
