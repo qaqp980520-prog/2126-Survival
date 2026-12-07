@@ -30,6 +30,51 @@ func _initialize() -> void:
     )
     assert(relative_path_result.get("status", "") == "invalid_path", "Relative paths were not rejected")
 
+    var missing_source_path := test_root.path_join("missing-source.bin")
+    var missing_source_result: Dictionary = native_instance.call(
+        "move_archive_no_replace", missing_source_path, test_root.path_join("missing-target.bin")
+    )
+    assert(
+        not bool(missing_source_result.get("ok", true))
+        and missing_source_result.get("status", "") == "source_unavailable",
+        "Missing source was not rejected with source_unavailable: %s" % missing_source_result
+    )
+
+    var directory_source_path := test_root.path_join("directory-source")
+    var directory_error := DirAccess.make_dir_absolute(directory_source_path)
+    assert(
+        directory_error == OK or DirAccess.dir_exists_absolute(directory_source_path),
+        "Could not create non-regular source fixture"
+    )
+    var directory_source_result: Dictionary = native_instance.call(
+        "move_archive_no_replace", directory_source_path, test_root.path_join("directory-target")
+    )
+    assert(
+        not bool(directory_source_result.get("ok", true))
+        and directory_source_result.get("status", "") == "source_not_regular_file",
+        "Directory source was not rejected: %s" % directory_source_result
+    )
+    assert(
+        DirAccess.dir_exists_absolute(directory_source_path),
+        "Directory source fixture disappeared after rejection"
+    )
+    DirAccess.remove_absolute(directory_source_path)
+
+    var cross_parent_result: Dictionary = native_instance.call(
+        "move_archive_no_replace",
+        source_path,
+        test_root.get_base_dir().path_join("archive-outside-parent.bin")
+    )
+    assert(
+        not bool(cross_parent_result.get("ok", true))
+        and cross_parent_result.get("status", "") == "invalid_path",
+        "Cross-parent move was not rejected: %s" % cross_parent_result
+    )
+    assert(
+        FileAccess.file_exists(source_path),
+        "Source disappeared after cross-parent path rejection"
+    )
+
     var collision: Dictionary = native_instance.call(
         "move_archive_no_replace", source_path, competitor_path
     )
