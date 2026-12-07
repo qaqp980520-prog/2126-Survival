@@ -2,8 +2,6 @@ name: Native Toolchain Probe
 
 on:
   push:
-    branches:
-      - build/minimal-gdextension-run571
     paths:
       - .github/workflows/native-toolchain-probe.yml
       - native/save_archive/**
