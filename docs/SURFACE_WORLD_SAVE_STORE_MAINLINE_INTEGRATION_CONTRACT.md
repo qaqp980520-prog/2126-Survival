@@ -112,3 +112,41 @@ Therefore an archive-only dependency must be threaded through this delegation ch
 - Verify existing call sites remain source-compatible with the optional trailing parameter; update any injected test callbacks explicitly where archive behavior is under test.
 
 This is a static call-graph finding and proposed integration contract, not an implementation or runtime-test result. The feature source remains at the recorded feature commit; no code has been ported to main by this document revision.
+
+
+## Run 596 — archive-stack and governance reconciliation (2026-12-08)
+
+### Critical correction: do not duplicate existing archive-inspection work
+
+The live PR stack already contains several required correctness fixes that were not sufficiently represented in the earlier integration sequence:
+
+- Issue #495 identifies a dangling-symlink collision in `_unique_corrupt_archive_path()`.
+- PR #496 (parent #452, exact parent HEAD `151f0622f5128443d51c7cb7cf082c59f2639733`) implements dangling-symlink occupancy detection and a deterministic timestamp seam. Its exact tested HEAD `c74280b6b365064ed4f72c367b001b7c67205ff4` passed Production SurfaceWorld Save Validation run 47081321865 and Full Compatibility Gate run 47081322050 (553 steps). Windows symlink-capable execution is not evidenced.
+- PR #497 (child of #496; exact tested HEAD `299d592d35a3969571c6e9ecd58803d287c21093`) makes archive candidate inspection fail closed when the parent directory cannot be inspected, returns a structured allocation result, and bounds candidate search. Exact-head Save Validation run 47285189253 and Full Gate run 47285189341 succeeded. Remaining gaps include caller-level zero-rename assertions and concurrent destination creation.
+- PR #498 (child of #497; exact HEAD `6b1ac65ed89bcce2d6a1fd0e5f77dc3871b40f39`) already adds optional trailing `entry_inspector` parameters to `write_atomic`, `promote_backup`, and `recover_interrupted_write`, propagates the inspector through nested recovery, and covers all six archive allocator call sites with deterministic inspection-failure injection. Its exact-head Production Save Validation run 47359562504 and Full Gate run 47359562452 succeeded.
+
+Therefore the mainline port must preserve the complete #496 → #497 → #498 behavior and tests. Do not recreate the dangling-symlink guard, structured fail-closed allocator, or entry-inspector propagation as a parallel implementation. The new native `archive_operation` is a separate concern: it must be added alongside the existing `entry_inspector`, then threaded through the same public/nested API chain. Re-run the six caller-level tests with a counting archive/rename seam to prove that archive failure causes zero unsafe archive moves while ordinary staging/promote/rollback renames remain unchanged.
+
+### Current PR sequencing evidence
+
+- #496: Open / Draft / Unmerged; 4 commits, 3 files; exact tested HEAD above.
+- #497: Open / Draft / Unmerged; child of #496; exact tested HEAD above.
+- #498: Open / Draft / Unmerged; child of #497; exact tested HEAD above; 7 commits ahead / 0 behind its parent at last recorded compare.
+- #505 native implementation descends from #498 exact HEAD `6b1ac65...` (per its current PR body); it is not an unrelated stack. Preserve parent-first sequencing and compare exact refs before porting.
+- #507 remains a documentation-only branch, 3 commits ahead / 0 behind main; it must not be treated as the runtime integration branch.
+
+### Repository governance blocker
+
+Issue #494 remains open. Its latest recorded branch-protection read says main is explicitly unprotected, required status-check enforcement is off, and there are no required contexts. The available integration does not expose a branch-protection write operation (the prior endpoint returned 403). A repository administrator must configure a ruleset requiring PRs, independent approval, resolved conversations, and the exact `Godot Full Compatibility Gate` context, while blocking force-push and deletion. Do not claim that this is enabled or merge runtime work until the live setting is rechecked.
+
+### Revised implementation order
+
+1. Preserve parent-first ancestry #452 → #496 → #497 → #498; do not bulk-merge the divergent stack into main.
+2. Port the exact runtime dependency closure and the #496/#497/#498 allocator/inspector behavior as one reviewed GDScript integration candidate; retain provenance for every source file and test.
+3. Run exact-head Production SurfaceWorld Save Validation and Full Gate before native wiring.
+4. Add the independent native archive-only operation beside (not instead of) `entry_inspector`; propagate both callbacks through `write_atomic → recover_interrupted_write → promote_backup`.
+5. Add deterministic caller-level archive collision/unavailable-backend tests, counting archive calls and preserving source plus destination bytes at all six paths.
+6. Prove root-project GDExtension load/export paths and Linux-only fail-closed behavior; resolve or explicitly constrain the C++ source-entry race.
+7. Recheck main branch protection and all exact PR heads/CI before any merge decision.
+
+No code was ported and no runtime test was run in this documentation revision.
