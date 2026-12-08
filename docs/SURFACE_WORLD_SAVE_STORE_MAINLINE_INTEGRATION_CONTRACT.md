@@ -54,3 +54,37 @@ These are CI results for the isolated native test project. They are not evidence
 - [ ] Production Save Validation and full Godot 4.3 compatibility gate pass on exact PR head.
 
 No code runtime test is claimed by this design document.
+
+
+## Run 593 — exact dependency-closure audit (2026-12-08)
+
+### Live ancestry and diff evidence
+
+- Current main baseline remains `ec166b8131c38eda43a0131e91113d484e045b1f`; root `project.godot` blob `bcbe4cfddefa70571cb74d8649a25a4ae229908b` has only the application, display and rendering sections and no root `[gdextension]` entry.
+- PR #452 is Open / Ready for Review / Unmerged (latest searchable update 2026-12-01); its recorded promoted feature HEAD is `151f0622f5128443d51c7cb7cf082c59f2639733`.
+- Compare #449 base `c8ea73916be1eff208594301cc614fe58804d5de` → #452 candidate `151f0622f5128443d51c7cb7cf082c59f2639733`: 146 ahead / 0 behind; 29 changed paths. This is the bounded PR #452 increment, not a standalone one-file SaveStore patch.
+- Compare main → #452 candidate: diverged, 245 ahead / 2 behind, merge base `7e0eedd2d8ef126ee38f30350fe115814da7c313`, 46 changed paths. Do not merge or cherry-pick the whole stack.
+- Compare main → native #505 branch `feat/linux-archive-no-replace-run578`: diverged, 289 ahead / 2 behind, same merge base `7e0eedd...`. The native PR's isolated implementation must be ported as a narrow dependency, not by merging the branch.
+
+### Confirmed production dependency closure from live PR #452 diff
+
+The #452 → #449 diff contains these runtime integration paths (plus the listed tests/docs/workflow):
+
+- `world/SurfaceWorld.gd` — production save/load entry points and orchestration.
+- `systems/SurfaceWorldSaveStore.gd` — versioned envelope, validation, file replacement and recovery.
+- `systems/MineralChunkController.gd`, `systems/MineralVeinRegistry.gd`, `systems/UndergroundMineDirector.gd`, `systems/WorldObjectStateRegistry.gd` — registry/streaming recovery participants.
+- `systems/SurfaceTerrainPatch.gd`, `systems/WorldObjectStatefulProp.gd`, `systems/UndergroundMineLift.gd` — serialized participant compatibility changes.
+- `systems/SurvivalQuickUse.gd`, `systems/SurvivalStamina.gd` — participant payload compatibility.
+- `scripts/world.gd` — legacy/world entry integration.
+
+The same diff also modifies `systems/MineralChunkLifecycleAdapter.gd`, `systems/MineralGridStreamingDirector.gd`, `systems/MineralMiningNode.gd`, and `systems/SurfaceTerrainAdjacencyBinder.gd`; these are not safe to omit without reviewing the caller graph and the PR #452 regression suite. Test changes include `tests/production_surface_world_test.gd`, `tests/mineral_chunk_controller_test.gd`, `tests/mineral_chunk_lifecycle_adapter_test.gd`, `tests/mineral_grid_streaming_director_test.gd`, `tests/mineral_vein_registry_atomicity_test.gd`, `tests/underground_mine_director_test.gd`, and `tests/world_object_state_registry_test.gd`, plus `tests/production_surface_world_stamina_test.gd` and `tests/surface_terrain_adjacency_binder_test.gd`.
+
+### Corrected native descriptor path
+
+- The descriptor path is `native/save_archive/save_archive_native.gdextension` (not the previously guessed `native_save_archive.gdextension`).
+- It is paired with the isolated `native/save_archive/project.godot` and `native/save_archive/SConstruct`. The root project must not point at isolated-project-relative `res://bin/linux/...\` locations until the build output and exported artifact layout are explicitly reproduced at the repository root.
+- The C++ source blob `6a4ddb90464dd9e93d48e44a6982ba7f624acef1` still performs path-based `lstat` followed by `renameat2(RENAME_NOREPLACE)`; destination no-replace is atomic, but the source entry can change between check and syscall. No source-inode pinning claim is permitted.
+
+### Port decision
+
+Do not port only the 439-line Store and assume the feature works. First build a minimal mainline integration candidate that includes the full runtime dependency closure above, then execute the existing dedicated Production SurfaceWorld Save Validation before native wiring. Keep the native primitive as a second, isolated change after the root GDExtension descriptor/export layout is proven. No code runtime test is claimed by this audit document.
