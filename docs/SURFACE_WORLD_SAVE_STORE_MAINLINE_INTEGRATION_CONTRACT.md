@@ -88,3 +88,27 @@ The same diff also modifies `systems/MineralChunkLifecycleAdapter.gd`, `systems/
 ### Port decision
 
 Do not port only the 439-line Store and assume the feature works. First build a minimal mainline integration candidate that includes the full runtime dependency closure above, then execute the existing dedicated Production SurfaceWorld Save Validation before native wiring. Keep the native primitive as a second, isolated change after the root GDExtension descriptor/export layout is proven. No code runtime test is claimed by this audit document.
+
+
+## Run 594 — callback propagation and compatibility contract (2026-12-08)
+
+### Confirmed call graph in the reviewed SaveStore source
+
+The archive-only callback cannot be added only at the six leaf call sites. The existing public operations delegate to one another:
+
+- `write_atomic(path, envelope_text, payload_validator, rename_operation)` invokes `recover_interrupted_write(path, payload_validator, rename_operation)` before writing.
+- `recover_interrupted_write(path, payload_validator, rename_operation)` may invoke `promote_backup(path, payload_validator, rename_operation)` while recovering from an invalid Previous file.
+- `promote_backup(path, payload_validator, rename_operation)` can archive an invalid Primary before promoting the validated backup.
+
+Therefore an archive-only dependency must be threaded through this delegation chain explicitly: `write_atomic → recover_interrupted_write → promote_backup`. If the new callback is omitted from either delegation edge, nested recovery can silently continue using the ordinary rename callback and violate the no-replace invariant.
+
+### Required API and behavior for the port
+
+- Add an optional `archive_operation: Callable = Callable()` parameter to all three public operations, after the existing `rename_operation` parameter to preserve positional compatibility for current callers.
+- Forward the same callback at every nested call: `write_atomic` to `recover_interrupted_write`, and `recover_interrupted_write` to `promote_backup`.
+- Route only the six corrupt/invalid archive moves through a dedicated helper. Keep temp promotion, backup replacement, staging, restore promotion, and rollback on `rename_operation`.
+- When an archive is required and `archive_operation` is invalid/unavailable, return a structured failure before moving or deleting the source. Never fall back to `rename_operation`.
+- Add caller-level tests for each public entry point, including nested recovery paths, and assert both source and pre-existing destination bytes remain unchanged on collision or unavailable backend.
+- Verify existing call sites remain source-compatible with the optional trailing parameter; update any injected test callbacks explicitly where archive behavior is under test.
+
+This is a static call-graph finding and proposed integration contract, not an implementation or runtime-test result. The feature source remains at the recorded feature commit; no code has been ported to main by this document revision.
