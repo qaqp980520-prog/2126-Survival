@@ -150,3 +150,33 @@ Issue #494 remains open. Its latest recorded branch-protection read says main is
 7. Recheck main branch protection and all exact PR heads/CI before any merge decision.
 
 No code was ported and no runtime test was run in this documentation revision.
+## Run 601 — exact runtime API delta against current main (2026-12-09)
+
+This pass fetched the current main blobs and PR #452 candidate 151f0622f5128443d51c7cb7cf082c59f2639733 again. This is a source-level comparison, not a runtime test.
+
+### Exact blob comparison
+
+| Path | main blob | PR #452 candidate blob |
+|---|---|---|
+| `world/SurfaceWorld.gd` | `bf665aa4500fab46ade416a29b438c765d82faaa` | `4d64469f76ae5ff0216880aea988f6e881af617d` |
+| `scripts/world.gd` | `bc6f46e695b377ad9a37f19784db3075df8c7bd3` | `4d4263bd5dca2ab931e139cc0a74613b524fe07e` |
+| `systems/WorldObjectStateRegistry.gd` | `36162e1813c6ff8b7061a06fb8418d0906ab2696` | `79dd6c9990b2ab316caf8673ff2048c8c8872e92` |
+| `systems/UndergroundMineDirector.gd` | `8d45f004a7411ddcd1641387e476c9a0e26f422c` | `a20cb04d28ec01fb0aa323296c582826bd8a67d0` |
+| `systems/SurfaceWorldSaveStore.gd` | absent | `ebc58eb63cdd4d3786a33128937e7c833f75e942` |
+
+### Missing API surface that must be ported coherently
+
+- `WorldObjectStateRegistry.gd` on main lacks the chunk-scoped snapshot API (`to_chunk_save_dict`, `validate_chunk_save_dict`, `restore_chunk_save_dict`, and the corresponding chunk-set methods), the chunk-write lock API, `_prepare_chunk_restore`, and `_is_valid_chunk_id`. The #452 candidate adds `_chunk_write_locks` and extends `set_object_state` with an optional transaction token; do not append helper methods without also porting state and write-gating semantics.
+- `UndergroundMineDirector.gd` on main lacks the durable registry-pair recovery barrier and methods: `has_pending_registry_pair_recovery`, `get_pending_registry_pair_recovery_report`, `recover_pending_registry_pair`, `_restore_registry_snapshot_pair`, `_controller_has_pending_recovery`, and `_recover_controller_before_compensation`. These depend on the chunk-set APIs above and controller/mineral-registry recovery contracts.
+- `scripts/world.gd` has the shared session composition root on both sides, but #452 adds `_get_world_save_recovery_barrier_report` and expected-loaded-chunk validation. Its `restore_stream_state` signature also adds `exact_mineral_restore`; callers and offline-regeneration semantics must be checked before transplant.
+- `world/SurfaceWorld.gd` on main has no `save_game`, `load_game`, `retry_save_recovery`, `_validate_world_save_payload`, or snapshot-aware restore/recovery helpers. The #452 candidate adds 542 lines net and changes restore behavior; this is not a safe blind file replacement.
+
+### Revised minimal port sequence
+
+1. Keep PR #508's reviewed SaveStore file as the first isolated slice; its exact-head broad gate is workflow `48182866814`, Completed / Success. This workflow does not exercise SaveStore integration because main still lacks production save callers.
+2. Port and test the WorldObject chunk-set + write-lock contract together with the UndergroundMineDirector registry-pair recovery barrier. Their APIs are mutually dependent; do not cherry-pick isolated helper methods.
+3. Port the `scripts/world.gd` recovery-barrier/expected-chunk behavior and adapt `world/SurfaceWorld.gd` save/load orchestration against exact current main interfaces, preserving main-only changes.
+4. Port the exact focused workflow and `tests/production_surface_world_test.gd` only after all required runtime entry points and participants exist. The workflow path is `.github/workflows/production-surface-world-save-validation.yml`; it requires `save_game`, `load_game`, and `_validate_world_save_payload` in `world/SurfaceWorld.gd`.
+5. Run focused Production Save Validation, then exact-head Full Compatibility Gate. Do not claim either from the broad gate on the isolated SaveStore-only slice.
+
+No runtime code was changed in this audit; no local Godot execution was available. Native GDExtension and `archive_operation` remain later phases after the GDScript dependency closure passes.
