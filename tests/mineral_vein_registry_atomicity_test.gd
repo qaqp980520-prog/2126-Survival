@@ -73,6 +73,18 @@ func _run() -> void:
 	assert(not registry.restore_save_dict(invalid_schema, now_unix), "Fractional registry schema is rejected")
 	assert(registry.to_save_dict() == with_unloaded, "Invalid schema leaves registry unchanged")
 
+	# Deterministic offline-regeneration boundaries: one second before the
+	# interval restores nothing, the exact boundary restores one unit, and a
+	# backwards wall clock neither creates stock nor rewinds the saved timestamp.
+	iron.remaining_units = 2
+	iron.last_regen_unix = 1000
+	assert(iron.apply_elapsed_regeneration(1059) == 0, "One second before the regeneration boundary restores nothing")
+	assert(iron.remaining_units == 2 and iron.last_regen_unix == 1000, "Pre-boundary check preserves stock and timestamp")
+	assert(iron.apply_elapsed_regeneration(1060) == 1, "Exact regeneration boundary restores exactly one unit")
+	assert(iron.remaining_units == 3 and iron.last_regen_unix == 1060, "Exact boundary advances stock and timestamp by one interval")
+	assert(iron.apply_elapsed_regeneration(1059) == 0, "Clock rollback does not regenerate additional stock")
+	assert(iron.remaining_units == 3 and iron.last_regen_unix == 1060, "Clock rollback preserves stock and timestamp")
+
 	registry.queue_free()
 	iron.queue_free()
 	await process_frame
