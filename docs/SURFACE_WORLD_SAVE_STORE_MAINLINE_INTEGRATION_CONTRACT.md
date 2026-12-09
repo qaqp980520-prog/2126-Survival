@@ -180,3 +180,36 @@ This pass fetched the current main blobs and PR #452 candidate 151f0622f5128443d
 5. Run focused Production Save Validation, then exact-head Full Compatibility Gate. Do not claim either from the broad gate on the isolated SaveStore-only slice.
 
 No runtime code was changed in this audit; no local Godot execution was available. Native GDExtension and `archive_operation` remain later phases after the GDScript dependency closure passes.
+
+## Run 603 — exact-head PR #509 CI closeout and mineral-registry dependency correction (2026-12-09)
+
+### Live GitHub evidence
+
+- PR #509 remains Open / Draft / Unmerged. Head: `278adc34e0d3a814132988f85447f2f70a06ca0a`, based on PR #508's SaveStore staging branch.
+- Exact-head pull_request workflow `48249023871` is Completed / Success. This supersedes Run 602's queued checkpoint. It is a broad Godot headless gate, not focused proof of the new chunk transaction APIs.
+- PR #508 remains Open / Draft / Unmerged at `d265a0cca5d968649a9abc035d1dd2b202e4ca53`. PR #507 remains documentation-only and Open / Draft / Unmerged. main remains `ec166b8131c38eda43a0131e91113d484e045b1f`.
+- PR #509 initially reported `mergeable=false`; do not infer merge readiness from CI success. Recheck mergeability and focused tests before any transition.
+
+### New blocking dependency: MineralVeinRegistry chunk-set API
+
+- Current main `systems/MineralVeinRegistry.gd` blob: `2b8d5b37ea37106c80287ee67228a4a05143d1d2`.
+- A symbol scan of this exact main file found no `to_chunk_set_snapshot`, `validate_chunk_set_snapshot`, or `restore_chunk_set_snapshot` methods.
+- The reviewed #452 `UndergroundMineDirector.gd` candidate calls all three methods for scoped mineral snapshot/validation/restore, alongside the WorldObjectStateRegistry chunk-set APIs staged by PR #509.
+- Current main `UndergroundMineDirector.gd` remains blob `8d45f004a7411ddcd1641387e476c9a0e26f422c`; it uses whole-registry snapshots and lacks the registry-pair recovery barrier. Candidate blob: `a20cb04d28ec01fb0aa323296c582826bd8a67d0`.
+- Therefore do NOT blindly copy the candidate UndergroundMineDirector yet. First port and test MineralVeinRegistry's chunk-set contract, including timestamp/offline-regeneration semantics, then adapt the director against both registry APIs and current MineralChunkController behavior.
+
+### Caller compatibility audit boundary
+
+- Current main WorldObjectStateRegistry blob: `36162e1813c6ff8b7061a06fb8418d0906ab2696`; signatures are `set_object_state(stable_id, chunk_id, state)`, `set_property(stable_id, chunk_id, property_name, value)`, and `forget_object_state(stable_id)`.
+- PR #509 source/target blob: `79dd6c9990b2ab316caf8673ff2048c8c8872e92`; it adds optional trailing transaction-token parameters and lock gating. Positional compatibility is plausible from signatures, but runtime callers and token ownership still require focused tests. GitHub code search returned no caller matches in this pass; this is not proof that no callers exist.
+- No production caller, UndergroundMineDirector, MineralVeinRegistry, SurfaceWorld, or native archive code was changed in this run.
+
+### Validation and next sequence
+
+1. PR #509 broad exact-head workflow `48249023871`: Completed / Success. Focused WorldObjectStateRegistry tests and Production SurfaceWorld Save Validation remain unproven; no local Godot execution is claimed.
+2. Add MineralVeinRegistry chunk-set snapshot/validation/restore as a separate main-based slice, with focused tests for scope, rejection, exact restore and regeneration timestamps.
+3. Then port/adapt UndergroundMineDirector's registry-pair recovery barrier and controller recovery gates; add failure injection proving streaming remains blocked while either participant is pending.
+4. Audit actual callers and transaction-token ownership, then adapt scripts/world.gd and SurfaceWorld orchestration.
+5. Only after the GDScript dependency closure passes focused tests, add native archive_operation and root GDExtension packaging.
+
+No main merge is authorized by this checkpoint.
