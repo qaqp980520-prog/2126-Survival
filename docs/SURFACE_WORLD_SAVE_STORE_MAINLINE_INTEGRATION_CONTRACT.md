@@ -213,3 +213,13 @@ No runtime code was changed in this audit; no local Godot execution was availabl
 5. Only after the GDScript dependency closure passes focused tests, add native archive_operation and root GDExtension packaging.
 
 No main merge is authorized by this checkpoint.
+
+
+## Run 604 — MineralVeinRegistry chunk-set port staged (2026-12-09)
+
+- New child PR [#510](https://github.com/qaqp980520-prog/2126-Survival/pull/510), branch `feat/mainline-mineral-chunk-set-registry-run604`, based on PR #509 exact HEAD `278adc34e0d3a814132988f85447f2f70a06ca0a`.
+- PR #510 HEAD: `f6f953b061cf436fcbe3bf8a68effd3b89117a1e`, 3 commits ahead / 0 behind its PR #509 base; 3 files, +496 / -22.
+- Ported exact reviewed PR #452 source blobs: MineralVeinRegistry `0374269e756b23e7d6256270f7ef9f68e75441a1`, MineralChunkLifecycleAdapter `bb72f5e970420ccd6f3fc1767f1ce4fe5cab5e9c`, and mineral registry atomicity test `26f2299c4546a2d94b7f5d7a0a48a49d7c41f3d2`.
+- The Registry now supplies atomic batch registration/unregistration and chunk-set snapshot/validate/restore APIs; adapter capability checks require the batch APIs. Existing atomicity test gains 13 assertions.
+- Exact source/target blob equality and GitHub compare stats verified. Exact-head PR workflow lookup has not returned a run yet; no local Godot test is claimed. PR #510 reports mergeable=false and remains Open / Draft / Unmerged.
+- Next: verify exact-head CI and ensure focused atomicity scripts are invoked; test detached preflight, no partial live mutation on late rejection, exact rollback, unloaded-record scope and regeneration timestamps. Then adapt UndergroundMineDirector.
