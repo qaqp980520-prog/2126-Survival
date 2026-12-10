@@ -627,6 +627,8 @@ func restore_snapshot_exact(data: Dictionary, now_unix: int = -1) -> bool:
 	return true
 
 func _prepare_restore(data: Dictionary, now_unix: int = -1) -> Dictionary:
+	if not _pending_atomic_registration_recovery.is_empty():
+		return {}
 	var schema: Variant = data.get("schema_version", null)
 	var records: Variant = data.get("veins", null)
 	if not (schema is int or schema is float) or not is_finite(float(schema)) or float(schema) != 1.0 or not (records is Dictionary):
