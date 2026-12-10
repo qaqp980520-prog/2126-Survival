@@ -552,7 +552,11 @@ func get_saved_ids() -> PackedStringArray:
 	ids.sort()
 	return ids
 
-func to_save_dict() -> Dictionary:
+## Explicit save barrier result. Callers must check "ok" before building a world payload.
+## An empty payload is never used as the error signal for this API.
+func get_save_snapshot_result() -> Dictionary:
+	if not _pending_atomic_registration_recovery.is_empty():
+		return {"ok": false, "reason": "recovery_required", "recovery_required": true}
 	# Refresh loaded records without forcing time advancement; restore applies elapsed
 	# time once using the caller's clock, keeping deterministic tests and save behavior.
 	for key in get_registered_ids():
@@ -561,7 +565,15 @@ func to_save_dict() -> Dictionary:
 	for key in get_saved_ids():
 		if _saved_records.has(key):
 			saved_veins[key] = _saved_records[key].duplicate(true)
-	return {"schema_version": 1, "veins": saved_veins}
+	return {"ok": true, "recovery_required": false, "data": {"schema_version": 1, "veins": saved_veins}}
+
+## Backward-compatible data accessor. During recovery it returns an empty sentinel;
+## production save coordinators must use get_save_snapshot_result() and check "ok".
+func to_save_dict() -> Dictionary:
+	var result: Dictionary = get_save_snapshot_result()
+	if not bool(result.get("ok", false)):
+		return {}
+	return result["data"]
 
 ## Validate the complete payload before changing live nodes or stored records.
 ## Valid records for IDs not currently loaded are retained for later chunk registration.
