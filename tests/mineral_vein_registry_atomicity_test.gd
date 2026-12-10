@@ -143,6 +143,7 @@ func _run() -> void:
 	recovery_rejector.max_units = 8
 	recovery_rejector.remaining_units = 4
 	recovery_rejector.last_regen_unix = now_unix
+	recovery_registry.reject_rollback_for = recovery_rejector
 	recovery_first.last_regen_unix = now_unix
 	root.add_child(recovery_first)
 	root.add_child(recovery_rejector)
@@ -242,9 +243,10 @@ func _live_state(vein: Node) -> Dictionary:
 
 class FailFirstRollbackRegistry extends Registry:
 	var reject_first_rollback: bool = true
+	var reject_rollback_for: Node
 
 	func _restore_live_vein_state(vein: Node, snapshot: Dictionary) -> void:
-		if reject_first_rollback:
+		if reject_first_rollback and vein == reject_rollback_for:
 			reject_first_rollback = false
 			return
 		super._restore_live_vein_state(vein, snapshot)
