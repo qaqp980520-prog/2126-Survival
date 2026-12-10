@@ -112,21 +112,40 @@ func debug_move_player_to(position: Vector3, now_unix: int = -1) -> bool:
 	player.global_position = position
 	return _sync_streaming(now_unix)
 
-func serialize_stream_state() -> Dictionary:
+## Structured world-save result. No world payload is produced unless every
+## required subsystem returns a valid snapshot.
+func serialize_stream_state_result() -> Dictionary:
 	if chunk_controller == null or player == null:
-		return {}
+		return {"ok": false, "reason": "world_session_unavailable"}
+	if not chunk_controller.has_method("get_mineral_save_snapshot_result"):
+		return {"ok": false, "reason": "mineral_snapshot_api_unavailable"}
+	var mineral_result: Variant = chunk_controller.call("get_mineral_save_snapshot_result")
+	if not (mineral_result is Dictionary) or not bool(mineral_result.get("ok", false)):
+		var reason: String = str(mineral_result.get("reason", "mineral_recovery_required")) if mineral_result is Dictionary else "invalid_mineral_snapshot_result"
+		return {"ok": false, "reason": reason, "recovery_required": bool(mineral_result.get("recovery_required", true)) if mineral_result is Dictionary else true}
+	var minerals: Variant = mineral_result.get("data", null)
+	if not (minerals is Dictionary) or not minerals.has("schema_version") or not minerals.has("veins"):
+		return {"ok": false, "reason": "invalid_mineral_snapshot_payload", "recovery_required": true}
 	if chunk_controller.has_method("capture_loaded_world_object_states") and not bool(chunk_controller.call("capture_loaded_world_object_states")):
-		return {}
+		return {"ok": false, "reason": "world_object_snapshot_failed"}
 	var payload: Dictionary = {
 		"schema_version": 1,
 		"player_position": [player.global_position.x, player.global_position.y, player.global_position.z],
-		"minerals": chunk_controller.to_save_dict(),
+		"minerals": minerals.duplicate(true),
 		"crops": crop_registry.to_save_dict() if crop_registry != null else {},
 		"world_objects": object_state_registry.to_save_dict() if object_state_registry != null else {"schema_version": 1, "objects": {}}
 	}
 	if inventory_bridge != null and inventory_bridge.has_method("serialize_inventory"):
 		payload["inventory"] = inventory_bridge.call("serialize_inventory")
-	return payload
+	return {"ok": true, "recovery_required": false, "data": payload}
+
+## Backward-compatible payload accessor. New persistence callers must consume
+## serialize_stream_state_result() and check its explicit status.
+func serialize_stream_state() -> Dictionary:
+	var result: Dictionary = serialize_stream_state_result()
+	if not bool(result.get("ok", false)):
+		return {}
+	return result["data"]
 
 func restore_stream_state(payload: Dictionary, now_unix: int = -1) -> bool:
 	_set_restore_report(false, "validation", "Restore payload has not been accepted.", true)
