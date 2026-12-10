@@ -38,6 +38,19 @@ func bind_registry(candidate: Node) -> bool:
 	registry = candidate
 	return true
 
+## Structured save result propagated from the authoritative mineral registry.
+## Callers must check `ok`; an empty Dictionary is never treated as a valid save.
+func get_mineral_save_snapshot_result() -> Dictionary:
+	if registry == null or not is_instance_valid(registry) or not registry.has_method("get_save_snapshot_result"):
+		return {"ok": false, "reason": "mineral_registry_snapshot_api_unavailable", "recovery_required": false}
+	var result: Variant = registry.call("get_save_snapshot_result")
+	if not (result is Dictionary) or not bool(result.get("ok", false)):
+		return result if result is Dictionary else {"ok": false, "reason": "invalid_mineral_snapshot_result", "recovery_required": true}
+	var data: Variant = result.get("data", null)
+	if not (data is Dictionary) or not data.has("schema_version") or not data.has("veins"):
+		return {"ok": false, "reason": "invalid_mineral_snapshot_payload", "recovery_required": true}
+	return {"ok": true, "recovery_required": false, "data": data.duplicate(true)}
+
 func bind_crop_controller(candidate: Node) -> bool:
 	if candidate == null:
 		return false
