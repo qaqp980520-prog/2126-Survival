@@ -133,6 +133,44 @@ func _run() -> void:
 	assert(failure_report.get("rollback_complete") == true, "Successful compensating rollback is explicitly reported")
 	assert(failure_report.get("recovery_required") == false, "Complete rollback does not leave recovery pending")
 	assert(not failure_registry.has_pending_atomic_registration_recovery(), "Complete rollback leaves no pending recovery")
+	# Force the compensating rollback itself to fail once. The Registry must
+	# hold the save barrier until a later retry restores and verifies every node.
+	var recovery_registry = FailFirstRollbackRegistry.new()
+	root.add_child(recovery_registry)
+	var recovery_first = _new_vein("iron_ore", 6)
+	var recovery_rejector = MutateThenRejectMiningNode.new()
+	recovery_rejector.mineral_id = "gold_ore"
+	recovery_rejector.max_units = 8
+	recovery_rejector.remaining_units = 4
+	recovery_rejector.last_regen_unix = now_unix
+	recovery_first.last_regen_unix = now_unix
+	root.add_child(recovery_first)
+	root.add_child(recovery_rejector)
+	await process_frame
+	var recovery_first_before: Dictionary = _live_state(recovery_first)
+	var recovery_rejector_before: Dictionary = _live_state(recovery_rejector)
+	assert(not recovery_registry.register_veins_atomic(
+		"earth/sector-33/chunk-0",
+		{"a-iron": recovery_first, "z-gold": recovery_rejector},
+		now_unix
+	), "Injected incomplete compensation rejects atomic registration")
+	assert(recovery_registry.has_pending_atomic_registration_recovery(), "Incomplete compensation activates the recovery barrier")
+	var blocked_snapshot: Dictionary = recovery_registry.get_save_snapshot_result()
+	assert(not bool(blocked_snapshot.get("ok", true)), "Structured save snapshot refuses while recovery is pending")
+	assert(blocked_snapshot.get("reason") == "recovery_required", "Save refusal identifies the recovery barrier")
+	assert(recovery_registry.to_save_dict().is_empty(), "Legacy snapshot accessor fails closed while recovery is pending")
+	assert(recovery_registry.recover_last_atomic_registration(), "A subsequent compensation retry restores every participant")
+	assert(not recovery_registry.has_pending_atomic_registration_recovery(), "Recovery barrier clears only after successful readback")
+	assert(_live_state(recovery_first) == recovery_first_before, "Retry restores the first participant exactly")
+	assert(_live_state(recovery_rejector) == recovery_rejector_before, "Retry restores the rejecting participant exactly")
+	var recovered_snapshot: Dictionary = recovery_registry.get_save_snapshot_result()
+	assert(bool(recovered_snapshot.get("ok", false)), "Save snapshot becomes available after verified recovery")
+	assert(recovered_snapshot["data"]["veins"].is_empty(), "Recovery retry commits no rejected registration records")
+	recovery_registry.queue_free()
+	recovery_first.queue_free()
+	recovery_rejector.queue_free()
+	await process_frame
+
 	# Atomic unregistration preflight must reject a late participant mismatch
 	# without removing earlier valid participants or changing saved records.
 	var unregister_registry = Registry.new()
@@ -201,6 +239,15 @@ func _live_state(vein: Node) -> Dictionary:
 		"visible": bool(vein.get("visible")),
 		"depleted_signal_sent": bool(vein.get("_depleted_signal_sent"))
 	}
+
+class FailFirstRollbackRegistry extends Registry:
+	var reject_first_rollback: bool = true
+
+	func _restore_live_vein_state(vein: Node, snapshot: Dictionary) -> void:
+		if reject_first_rollback:
+			reject_first_rollback = false
+			return
+		super._restore_live_vein_state(vein, snapshot)
 
 class MutateThenRejectMiningNode extends "res://systems/MineralMiningNode.gd":
 	var reject_next_apply: bool = true
