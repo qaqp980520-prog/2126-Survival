@@ -117,6 +117,46 @@ func _run() -> void:
 	assert(failure_report.get("rollback_complete") == true, "Successful compensating rollback is explicitly reported")
 	assert(failure_report.get("recovery_required") == false, "Complete rollback does not leave recovery pending")
 	assert(not failure_registry.has_pending_atomic_registration_recovery(), "Complete rollback leaves no pending recovery")
+	# Atomic unregistration preflight must reject a late participant mismatch
+	# without removing earlier valid participants or changing saved records.
+	var unregister_registry = Registry.new()
+	root.add_child(unregister_registry)
+	var unregister_iron = _new_vein("iron_ore", 5)
+	var unregister_gold = _new_vein("gold_ore", 4)
+	var wrong_gold = _new_vein("gold_ore", 7)
+	root.add_child(unregister_iron)
+	root.add_child(unregister_gold)
+	root.add_child(wrong_gold)
+	await process_frame
+	unregister_iron.last_regen_unix = now_unix
+	unregister_gold.last_regen_unix = now_unix
+	wrong_gold.last_regen_unix = now_unix
+	var unregister_chunk: String = "earth/sector-32/chunk-0"
+	assert(unregister_registry.register_vein(unregister_chunk + "/vein/a-iron", unregister_iron, now_unix))
+	assert(unregister_registry.register_vein(unregister_chunk + "/vein/z-gold", unregister_gold, now_unix))
+	var unregister_before: Dictionary = unregister_registry.to_save_dict()
+	var rejected_unregistration: bool = unregister_registry.unregister_veins_atomic(
+		unregister_chunk,
+		{"a-iron": unregister_iron, "z-gold": wrong_gold},
+		now_unix
+	)
+	assert(not rejected_unregistration, "Late expected-node mismatch rejects atomic unregistration")
+	assert(unregister_registry.to_save_dict() == unregister_before, "Rejected atomic unregistration preserves every saved record")
+	assert(unregister_registry.get_registered_ids().size() == 2, "Rejected atomic unregistration keeps both live registrations")
+	assert(unregister_registry.unregister_veins_atomic(
+		unregister_chunk,
+		{"a-iron": unregister_iron, "z-gold": unregister_gold},
+		now_unix
+	), "Valid atomic unregistration commits after complete preflight")
+	assert(unregister_registry.get_registered_ids().is_empty(), "Successful atomic unregistration removes both live registrations")
+	var unregistered_snapshot: Dictionary = unregister_registry.to_save_dict()
+	assert(unregistered_snapshot["veins"].has(unregister_chunk + "/vein/a-iron"), "Atomic unregistration preserves the iron save record")
+	assert(unregistered_snapshot["veins"].has(unregister_chunk + "/vein/z-gold"), "Atomic unregistration preserves the gold save record")
+	unregister_registry.queue_free()
+	unregister_iron.queue_free()
+	unregister_gold.queue_free()
+	wrong_gold.queue_free()
+	await process_frame
 	failure_registry.queue_free()
 	first_live.queue_free()
 	rejecting_live.queue_free()
