@@ -160,6 +160,11 @@ func _run() -> void:
 	assert(not bool(blocked_snapshot.get("ok", true)), "Structured save snapshot refuses while recovery is pending")
 	assert(blocked_snapshot.get("reason") == "recovery_required", "Save refusal identifies the recovery barrier")
 	assert(recovery_registry.to_save_dict().is_empty(), "Legacy snapshot accessor fails closed while recovery is pending")
+	var empty_candidate: Dictionary = {"schema_version": 1, "veins": {}}
+	assert(not recovery_registry.validate_save_dict(empty_candidate, now_unix), "Validation is blocked while recovery is pending")
+	assert(not recovery_registry.restore_save_dict(empty_candidate, now_unix), "World restore is blocked while recovery is pending")
+	assert(not recovery_registry.restore_snapshot_exact(empty_candidate, now_unix), "Exact rollback restore cannot overwrite an unresolved recovery")
+	assert(recovery_registry.has_pending_atomic_registration_recovery(), "Rejected restore attempts preserve the recovery barrier")
 	assert(recovery_registry.recover_last_atomic_registration(), "A subsequent compensation retry restores every participant")
 	assert(not recovery_registry.has_pending_atomic_registration_recovery(), "Recovery barrier clears only after successful readback")
 	assert(_live_state(recovery_first) == recovery_first_before, "Retry restores the first participant exactly")
