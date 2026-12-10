@@ -85,6 +85,42 @@ func _run() -> void:
 	assert(iron.apply_elapsed_regeneration(1059) == 0, "Clock rollback does not regenerate additional stock")
 	assert(iron.remaining_units == 3 and iron.last_regen_unix == 1060, "Clock rollback preserves stock and timestamp")
 
+
+	# Inject a late live-node failure after it mutates itself. The earlier
+	# participant has already accepted its prepared record, so both nodes must
+	# be restored before the registry can report a clean rejection.
+	var failure_registry = Registry.new()
+	root.add_child(failure_registry)
+	var first_live = _new_vein("iron_ore", 6)
+	var rejecting_live = MutateThenRejectMiningNode.new()
+	rejecting_live.mineral_id = "gold_ore"
+	rejecting_live.max_units = 8
+	rejecting_live.remaining_units = 4
+	rejecting_live.last_regen_unix = now_unix
+	first_live.last_regen_unix = now_unix
+	root.add_child(first_live)
+	root.add_child(rejecting_live)
+	await process_frame
+	var first_before: Dictionary = _live_state(first_live)
+	var rejecting_before: Dictionary = _live_state(rejecting_live)
+	var failed_registration: bool = failure_registry.register_veins_atomic(
+		"earth/sector-31/chunk-0",
+		{"a-iron": first_live, "z-gold": rejecting_live},
+		now_unix
+	)
+	assert(not failed_registration, "Late live participant rejection aborts atomic registration")
+	assert(_live_state(first_live) == first_before, "Earlier accepted participant is restored after late rejection")
+	assert(_live_state(rejecting_live) == rejecting_before, "Mutate-then-reject participant is restored to its original state")
+	assert(failure_registry.to_save_dict()["veins"].is_empty(), "Rejected atomic registration commits no registry records")
+	var failure_report: Dictionary = failure_registry.get_last_atomic_registration_report()
+	assert(failure_report.get("phase") == "live_apply", "Failure report identifies the live apply phase")
+	assert(failure_report.get("rollback_complete") == true, "Successful compensating rollback is explicitly reported")
+	assert(failure_report.get("recovery_required") == false, "Complete rollback does not leave recovery pending")
+	assert(not failure_registry.has_pending_atomic_registration_recovery(), "Complete rollback leaves no pending recovery")
+	failure_registry.queue_free()
+	first_live.queue_free()
+	rejecting_live.queue_free()
+	await process_frame
 	registry.queue_free()
 	iron.queue_free()
 	await process_frame
@@ -98,3 +134,26 @@ func _new_vein(mineral_id: String, stock: int) -> Variant:
 	vein.remaining_units = stock
 	vein.regen_interval_seconds = 60
 	return vein
+
+
+func _live_state(vein: Node) -> Dictionary:
+	return {
+		"remaining_units": int(vein.get("remaining_units")),
+		"max_units": int(vein.get("max_units")),
+		"regen_interval_seconds": int(vein.get("regen_interval_seconds")),
+		"last_regen_unix": int(vein.get("last_regen_unix")),
+		"visible": bool(vein.get("visible")),
+		"depleted_signal_sent": bool(vein.get("_depleted_signal_sent"))
+	}
+
+class MutateThenRejectMiningNode extends "res://systems/MineralMiningNode.gd":
+	var reject_next_apply: bool = true
+
+	func load_save_dict(data: Dictionary, now_unix: int = -1, apply_elapsed: bool = true) -> bool:
+		if reject_next_apply:
+			reject_next_apply = false
+			remaining_units = 1
+			last_regen_unix = 1
+			visible = false
+			return false
+		return super.load_save_dict(data, now_unix, apply_elapsed)
