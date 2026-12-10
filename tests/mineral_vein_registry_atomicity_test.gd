@@ -27,6 +27,22 @@ func _run() -> void:
 	var valid_chunk_snapshot: Dictionary = registry.to_chunk_set_snapshot(selected_chunks)
 	assert(not valid_chunk_snapshot.is_empty(), "Valid live records produce a chunk-set snapshot")
 	assert(registry.validate_chunk_set_snapshot(selected_chunks, valid_chunk_snapshot, now_unix), "Chunk-set snapshot passes full preflight")
+	# Restoring chunk-0 must preserve a newer live write in an unrelated chunk.
+	var unrelated_vein = _new_vein("iron_ore", 4)
+	unrelated_vein.last_regen_unix = now_unix
+	root.add_child(unrelated_vein)
+	await process_frame
+	var unrelated_chunk: String = "earth/sector-30/chunk-9"
+	var unrelated_id: String = unrelated_chunk + "/vein/unrelated-iron"
+	assert(registry.register_vein(unrelated_id, unrelated_vein, now_unix), "Unrelated chunk vein registers")
+	unrelated_vein.remaining_units = 7
+	assert(registry.restore_chunk_set_snapshot(selected_chunks, valid_chunk_snapshot, now_unix), "Selected chunk snapshot restores successfully")
+	assert(int(iron.remaining_units) == 5 and int(gold.remaining_units) == 4, "Selected chunk returns to snapshot values")
+	assert(int(unrelated_vein.remaining_units) == 7, "Restore preserves newer live state in an unrelated chunk")
+	var isolated_snapshot: Dictionary = registry.to_save_dict()
+	assert(int(isolated_snapshot["veins"][unrelated_id]["remaining_units"]) == 7, "Unrelated live write is retained in the merged save records")
+	unrelated_vein.queue_free()
+	await process_frame
 	var stored_records_before_invalid_capture: Dictionary = registry.get("_saved_records").duplicate(true)
 	iron.max_units = 0
 	var invalid_chunk_snapshot: Dictionary = registry.to_chunk_set_snapshot(selected_chunks)
