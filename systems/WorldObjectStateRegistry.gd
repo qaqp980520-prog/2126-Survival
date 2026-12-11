@@ -252,6 +252,12 @@ func get_saved_ids() -> PackedStringArray:
 func to_save_dict() -> Dictionary:
 	return {"schema_version": SCHEMA_VERSION, "objects": _records.duplicate(true)}
 
+## A world snapshot is unavailable while any chunk-scoped write transaction is locked.
+func get_save_snapshot_result() -> Dictionary:
+	if not _chunk_write_locks.is_empty():
+		return {"ok": false, "reason": "chunk_write_locked", "recovery_required": true, "locked_chunk_ids": get_locked_chunk_ids()}
+	return {"ok": true, "recovery_required": false, "data": to_save_dict()}
+
 func validate_save_dict(data: Dictionary) -> bool:
 	return bool(_prepare_restore(data).get("ok", false))
 
