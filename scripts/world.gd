@@ -139,11 +139,19 @@ func serialize_stream_state_result() -> Dictionary:
 	var world_objects: Variant = object_result.get("data", null)
 	if not (world_objects is Dictionary) or not world_objects.has("schema_version") or not world_objects.has("objects"):
 		return {"ok": false, "reason": "invalid_world_object_snapshot_payload", "recovery_required": true}
+	if crop_registry == null or not crop_registry.has_method("get_save_snapshot_result"):
+		return {"ok": false, "reason": "crop_snapshot_api_unavailable"}
+	var crop_result: Variant = crop_registry.call("get_save_snapshot_result")
+	if not (crop_result is Dictionary) or not bool(crop_result.get("ok", false)):
+		return {"ok": false, "reason": str(crop_result.get("reason", "crop_snapshot_invalid")) if crop_result is Dictionary else "invalid_crop_snapshot_result", "recovery_required": true}
+	var crops: Variant = crop_result.get("data", null)
+	if not (crops is Dictionary) or not crops.has("schema_version") or not crops.has("crops"):
+		return {"ok": false, "reason": "invalid_crop_snapshot_payload", "recovery_required": true}
 	var payload: Dictionary = {
 		"schema_version": 1,
 		"player_position": [player.global_position.x, player.global_position.y, player.global_position.z],
 		"minerals": minerals.duplicate(true),
-		"crops": crop_registry.to_save_dict() if crop_registry != null else {},
+		"crops": crops.duplicate(true),
 		"world_objects": world_objects.duplicate(true)
 	}
 	if inventory_bridge != null and inventory_bridge.has_method("serialize_inventory"):
