@@ -815,10 +815,14 @@ func _interact_nearest_mineral(_now_unix: int = -1, selected_vein: Node3D = null
 		_world_object_action_message = "Mining rejected: inventory full or vein depleted."
 	_refresh_hud()
 	return {"ok": accepted > 0, "action": "mined" if accepted > 0 else "rejected", "item_id": item_id, "amount": accepted, "remaining": int(nearest.get("remaining_units")), "message": _world_object_action_message}
-func serialize_stream_state() -> Dictionary:
-	var payload: Dictionary = super.serialize_stream_state()
-	if payload.is_empty():
-		return {}
+func serialize_stream_state_result() -> Dictionary:
+	var result: Dictionary = super.serialize_stream_state_result()
+	if not bool(result.get("ok", false)):
+		return result
+	var base_payload: Variant = result.get("data", null)
+	if not (base_payload is Dictionary):
+		return {"ok": false, "reason": "invalid_surface_world_base_payload", "recovery_required": true}
+	var payload: Dictionary = base_payload.duplicate(true)
 	payload["location_layer"] = "underground" if _is_underground else "surface"
 	payload["mine_depth"] = mine_director.get_layer_index(player.global_position) if _is_underground and mine_director != null and player != null else 0
 	payload["world_seed"] = world_seed
@@ -829,7 +833,13 @@ func serialize_stream_state() -> Dictionary:
 		_surface_return_position.y,
 		_surface_return_position.z
 	]
-	return payload
+	return {"ok": true, "recovery_required": false, "data": payload}
+
+func serialize_stream_state() -> Dictionary:
+	var result: Dictionary = serialize_stream_state_result()
+	if not bool(result.get("ok", false)):
+		return {}
+	return result["data"]
 
 func restore_stream_state(payload: Dictionary, now_unix: int = -1) -> bool:
 	var world_seed_value: Variant = payload.get("world_seed", LEGACY_WORLD_SEED)
