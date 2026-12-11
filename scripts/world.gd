@@ -126,14 +126,25 @@ func serialize_stream_state_result() -> Dictionary:
 	var minerals: Variant = mineral_result.get("data", null)
 	if not (minerals is Dictionary) or not minerals.has("schema_version") or not minerals.has("veins"):
 		return {"ok": false, "reason": "invalid_mineral_snapshot_payload", "recovery_required": true}
+	if object_state_registry == null or not object_state_registry.has_method("get_save_snapshot_result"):
+		return {"ok": false, "reason": "world_object_snapshot_api_unavailable"}
+	var object_health_before_capture: Variant = object_state_registry.call("get_save_snapshot_result")
+	if not (object_health_before_capture is Dictionary) or not bool(object_health_before_capture.get("ok", false)):
+		return {"ok": false, "reason": "world_object_recovery_required", "recovery_required": true}
 	if chunk_controller.has_method("capture_loaded_world_object_states") and not bool(chunk_controller.call("capture_loaded_world_object_states")):
 		return {"ok": false, "reason": "world_object_snapshot_failed"}
+	var object_result: Variant = object_state_registry.call("get_save_snapshot_result")
+	if not (object_result is Dictionary) or not bool(object_result.get("ok", false)):
+		return {"ok": false, "reason": "world_object_recovery_required", "recovery_required": true}
+	var world_objects: Variant = object_result.get("data", null)
+	if not (world_objects is Dictionary) or not world_objects.has("schema_version") or not world_objects.has("objects"):
+		return {"ok": false, "reason": "invalid_world_object_snapshot_payload", "recovery_required": true}
 	var payload: Dictionary = {
 		"schema_version": 1,
 		"player_position": [player.global_position.x, player.global_position.y, player.global_position.z],
 		"minerals": minerals.duplicate(true),
 		"crops": crop_registry.to_save_dict() if crop_registry != null else {},
-		"world_objects": object_state_registry.to_save_dict() if object_state_registry != null else {"schema_version": 1, "objects": {}}
+		"world_objects": world_objects.duplicate(true)
 	}
 	if inventory_bridge != null and inventory_bridge.has_method("serialize_inventory"):
 		payload["inventory"] = inventory_bridge.call("serialize_inventory")
