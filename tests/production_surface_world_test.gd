@@ -89,6 +89,16 @@ func _run() -> void:
 	var save_payload: Dictionary = world.call("serialize_stream_state")
 	_expect(not save_payload.is_empty() and save_payload.has("world_objects") and save_payload.has("inventory"), "legacy save payload remains backward compatible")
 	_expect(save_payload.get("location_layer", "") == "surface" and save_payload.has("world_seed"), "legacy payload preserves SurfaceWorld-specific fields")
+	var object_registry: Node = world.get("object_state_registry") as Node
+	var save_gate_token: String = "surface-world-save-gate-regression"
+	_expect(object_registry != null and bool(object_registry.call("lock_chunk_writes", ORIGIN_CHUNK_ID, save_gate_token)), "test acquires the origin chunk write lock")
+	var blocked_surface_result: Dictionary = world.call("serialize_stream_state_result")
+	_expect(not bool(blocked_surface_result.get("ok", true)), "SurfaceWorld structured snapshot propagates a parent recovery failure")
+	_expect(str(blocked_surface_result.get("reason", "")) == "world_object_recovery_required" and bool(blocked_surface_result.get("recovery_required", false)), "SurfaceWorld preserves the parent recovery failure contract")
+	_expect(not blocked_surface_result.has("data"), "failed SurfaceWorld snapshot does not expose a partial payload")
+	_expect(bool(object_registry.call("unlock_chunk_writes", ORIGIN_CHUNK_ID, save_gate_token)), "test releases the origin chunk write lock")
+	var recovered_surface_result: Dictionary = world.call("serialize_stream_state_result")
+	_expect(bool(recovered_surface_result.get("ok", false)), "SurfaceWorld structured snapshot resumes after the write lock is released")
 	_expect(bool(world.call("debug_move_player_to", Vector3(21.0, 2.0, 1.0), now + 1)), "moving away advances the chunk window")
 	await process_frame
 	_expect(not world.chunk_controller.is_chunk_loaded(ORIGIN_CHUNK_ID), "origin chunk unloads outside the radius")
