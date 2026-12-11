@@ -70,6 +70,18 @@ func _run() -> void:
     _check(bool(structured_save_result.get("ok", false)), "Structured world serialization reports healthy mineral and world-object snapshots")
     _check(not bool(structured_save_result.get("recovery_required", true)), "Healthy world serialization does not report a recovery barrier")
     var structured_payload: Dictionary = structured_save_result.get("data", {})
+    var crop_registry: Node = world.get("crop_registry") as Node
+    _check(crop_registry != null and crop_registry.has_method("get_save_snapshot_result"), "Crop registry exposes a structured save snapshot contract")
+    _check(bool(crop_registry.call("register_crop", "surface/chunk_0_0/crop/save_probe", "wheat", 1, 0.25, 50.0, int(Time.get_unix_time_from_system()))), "Crop registry accepts a valid deterministic save probe")
+    var crop_snapshot_result: Dictionary = crop_registry.call("get_save_snapshot_result")
+    _check(bool(crop_snapshot_result.get("ok", false)), "Crop registry validates and returns a structured healthy snapshot")
+    var crop_snapshot_data: Dictionary = crop_snapshot_result.get("data", {})
+    var crop_snapshot_records: Dictionary = crop_snapshot_data.get("crops", {})
+    if crop_snapshot_records.has("surface/chunk_0_0/crop/save_probe"):
+        crop_snapshot_records["surface/chunk_0_0/crop/save_probe"]["moisture"] = 0.0
+    var crop_snapshot_again: Dictionary = crop_registry.call("get_save_snapshot_result")
+    var crop_snapshot_again_records: Dictionary = crop_snapshot_again.get("data", {}).get("crops", {})
+    _check(is_equal_approx(float(crop_snapshot_again_records.get("surface/chunk_0_0/crop/save_probe", {}).get("moisture", -1.0)), 50.0), "Mutating a crop snapshot cannot mutate live registry records")
     _check(structured_payload.has("minerals") and structured_payload["minerals"].has("veins"), "Structured world serialization exposes the validated mineral payload")
     var save_payload: Dictionary = world.call("serialize_stream_state")
     _check(not save_payload.is_empty(), "Legacy world serialization remains compatible after structured validation")
