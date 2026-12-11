@@ -162,6 +162,18 @@ func get_saved_ids() -> PackedStringArray:
 func to_save_dict() -> Dictionary:
 	return {"schema_version": SCHEMA_VERSION, "crops": _records.duplicate(true)}
 
+## Structured snapshot contract for world-session persistence. Crop mutations are
+## synchronous; validate live records without inventing an async recovery lock.
+func get_save_snapshot_result() -> Dictionary:
+	var prepared: Dictionary = _prepare_restore({"schema_version": SCHEMA_VERSION, "crops": _records})
+	if not bool(prepared.get("ok", false)):
+		return {"ok": false, "reason": "invalid_crop_registry_state", "recovery_required": true}
+	return {
+		"ok": true,
+		"recovery_required": false,
+		"data": {"schema_version": SCHEMA_VERSION, "crops": prepared["records"].duplicate(true)}
+	}
+
 func validate_save_dict(data: Dictionary) -> bool:
 	return bool(_prepare_restore(data).get("ok", false))
 
