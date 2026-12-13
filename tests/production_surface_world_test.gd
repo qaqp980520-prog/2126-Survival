@@ -86,6 +86,30 @@ func _run() -> void:
 	_expect(structured_save_payload.get("location_layer", "") == "surface", "structured SurfaceWorld payload retains the active surface/underground layer")
 	_expect(structured_save_payload.has("mine_depth") and structured_save_payload.has("world_seed"), "structured SurfaceWorld payload retains mine depth and world seed")
 	_expect(structured_save_payload.has("stamina") and structured_save_payload.has("quick_use") and structured_save_payload.has("surface_return_position"), "structured SurfaceWorld payload retains survival and return-position state")
+	var prepared_save_result: Dictionary = world.call("_prepare_structured_save_payload", structured_save_result)
+	_expect(bool(prepared_save_result.get("ok", false)) and not bool(prepared_save_result.get("recovery_required", true)), "healthy structured snapshot passes side-effect-free save preflight")
+	var prepared_save_payload: Dictionary = prepared_save_result.get("data", {})
+	_expect(prepared_save_payload is Dictionary and prepared_save_payload.has("minerals") and prepared_save_payload.has("crops") and prepared_save_payload.has("world_objects"), "save preflight requires all three validated Registry payloads")
+	var original_preflight_x: float = float(structured_save_payload["player_position"][0])
+	if prepared_save_payload.has("player_position"):
+		prepared_save_payload["player_position"][0] = original_preflight_x + 1234.0
+	_expect(is_equal_approx(float(structured_save_payload["player_position"][0]), original_preflight_x), "save preflight returns a deep copy without mutating the source snapshot")
+	var rejected_snapshot: Dictionary = {"ok": false, "reason": "injected_registry_recovery", "recovery_required": true}
+	var rejected_preflight: Dictionary = world.call("_prepare_structured_save_payload", rejected_snapshot)
+	_expect(not bool(rejected_preflight.get("ok", true)) and bool(rejected_preflight.get("recovery_required", false)), "save preflight rejects a Registry recovery result")
+	var incomplete_snapshot: Dictionary = structured_save_result.duplicate(true)
+	incomplete_snapshot.erase("recovery_required")
+	var incomplete_preflight: Dictionary = world.call("_prepare_structured_save_payload", incomplete_snapshot)
+	_expect(not bool(incomplete_preflight.get("ok", true)), "save preflight fails closed when recovery status is missing")
+	var malformed_snapshot: Dictionary = structured_save_result.duplicate(true)
+	malformed_snapshot["data"]["world_objects"] = []
+	var malformed_preflight: Dictionary = world.call("_prepare_structured_save_payload", malformed_snapshot)
+	_expect(not bool(malformed_preflight.get("ok", true)), "save preflight rejects malformed world-object payloads")
+	var invalid_layer_snapshot: Dictionary = structured_save_result.duplicate(true)
+	invalid_layer_snapshot["data"]["location_layer"] = "unknown"
+	var invalid_layer_preflight: Dictionary = world.call("_prepare_structured_save_payload", invalid_layer_snapshot)
+	_expect(not bool(invalid_layer_preflight.get("ok", true)), "save preflight rejects invalid SurfaceWorld layer metadata")
+	_expect(world.player.global_position == near_crate, "save preflight validation does not change the live player position")
 	var save_payload: Dictionary = world.call("serialize_stream_state")
 	_expect(not save_payload.is_empty() and save_payload.has("world_objects") and save_payload.has("inventory"), "legacy save payload remains backward compatible")
 	_expect(save_payload.get("location_layer", "") == "surface" and save_payload.has("world_seed"), "legacy payload preserves SurfaceWorld-specific fields")
