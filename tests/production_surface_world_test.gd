@@ -113,6 +113,7 @@ func _run() -> void:
 	_expect(world.player.global_position == preflight_player_position, "save preflight validation does not change the live player position")
 	var preflight_world_seed: int = world.world_seed
 	var preflight_status_before: Dictionary = world.call("get_world_session_status")
+	var preflight_saved_vein_count: int = int(preflight_status_before.get("saved_vein_count", -1))
 	var invalid_seed_snapshot: Dictionary = structured_save_result.duplicate(true)
 	invalid_seed_snapshot["data"]["world_seed"] = 2147483648
 	var invalid_seed_preflight: Dictionary = world.call("_prepare_structured_save_payload", invalid_seed_snapshot)
@@ -123,6 +124,7 @@ func _run() -> void:
 	_expect(not bool(invalid_inventory_preflight.get("ok", true)), "save preflight rejects a non-dictionary inventory payload")
 	var preflight_status_after: Dictionary = world.call("get_world_session_status")
 	_expect(world.world_seed == preflight_world_seed, "save preflight validation does not change the live world seed")
+	_expect(int(preflight_status_after.get("saved_vein_count", -1)) == preflight_saved_vein_count, "save preflight validation does not mutate the live Mineral Registry")
 	_expect(int(preflight_status_after.get("saved_world_object_count", -1)) == int(preflight_status_before.get("saved_world_object_count", -2)), "save preflight validation does not mutate the live world-object Registry")
 	_expect(int(preflight_status_after.get("saved_crop_count", -1)) == int(preflight_status_before.get("saved_crop_count", -2)), "save preflight validation does not mutate the live Crop Registry")
 	var save_payload: Dictionary = world.call("serialize_stream_state")
