@@ -86,6 +86,7 @@ func _run() -> void:
 	_expect(structured_save_payload.get("location_layer", "") == "surface", "structured SurfaceWorld payload retains the active surface/underground layer")
 	_expect(structured_save_payload.has("mine_depth") and structured_save_payload.has("world_seed"), "structured SurfaceWorld payload retains mine depth and world seed")
 	_expect(structured_save_payload.has("stamina") and structured_save_payload.has("quick_use") and structured_save_payload.has("surface_return_position"), "structured SurfaceWorld payload retains survival and return-position state")
+	var preflight_player_position: Vector3 = world.player.global_position
 	var prepared_save_result: Dictionary = world.call("_prepare_structured_save_payload", structured_save_result)
 	_expect(bool(prepared_save_result.get("ok", false)) and not bool(prepared_save_result.get("recovery_required", true)), "healthy structured snapshot passes side-effect-free save preflight")
 	var prepared_save_payload: Dictionary = prepared_save_result.get("data", {})
@@ -109,7 +110,7 @@ func _run() -> void:
 	invalid_layer_snapshot["data"]["location_layer"] = "unknown"
 	var invalid_layer_preflight: Dictionary = world.call("_prepare_structured_save_payload", invalid_layer_snapshot)
 	_expect(not bool(invalid_layer_preflight.get("ok", true)), "save preflight rejects invalid SurfaceWorld layer metadata")
-	_expect(world.player.global_position == near_crate, "save preflight validation does not change the live player position")
+	_expect(world.player.global_position == preflight_player_position, "save preflight validation does not change the live player position")
 	var save_payload: Dictionary = world.call("serialize_stream_state")
 	_expect(not save_payload.is_empty() and save_payload.has("world_objects") and save_payload.has("inventory"), "legacy save payload remains backward compatible")
 	_expect(save_payload.get("location_layer", "") == "surface" and save_payload.has("world_seed"), "legacy payload preserves SurfaceWorld-specific fields")
