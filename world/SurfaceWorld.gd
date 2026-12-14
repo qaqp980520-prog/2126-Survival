@@ -844,7 +844,14 @@ func _prepare_structured_save_payload(snapshot_result: Variant) -> Dictionary:
 	var payload: Dictionary = payload_value
 	var schema_value: Variant = payload.get("schema_version", null)
 	if not (schema_value is int) or int(schema_value) != 1:
-		return {"ok": false, "reason": "unsupported_snapshot_schema", "recovery_required": true}
+		return {
+			"ok": false,
+			"reason": "unsupported_snapshot_schema",
+			"recovery_required": true,
+			"schema_value": schema_value,
+			"schema_type": type_string(typeof(schema_value)),
+			"payload_keys": payload.keys()
+		}
 	if not _is_finite_save_vector(payload.get("player_position", null)):
 		return {"ok": false, "reason": "invalid_snapshot_player_position", "recovery_required": true}
 	if not _is_finite_save_vector(payload.get("surface_return_position", null)):
