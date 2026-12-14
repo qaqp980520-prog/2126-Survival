@@ -122,6 +122,33 @@ func _run() -> void:
 	invalid_inventory_snapshot["data"]["inventory"] = []
 	var invalid_inventory_preflight: Dictionary = world.call("_prepare_structured_save_payload", invalid_inventory_snapshot)
 	_expect(not bool(invalid_inventory_preflight.get("ok", true)), "save preflight rejects a non-dictionary inventory payload")
+	var builder_calls: Array = [0]
+	var writer_calls: Array = [0]
+	var envelope_builder_spy := func(payload: Dictionary, saved_at_unix: int) -> Dictionary:
+		builder_calls[0] += 1
+		return {"ok": true, "envelope": {"saved_at_unix": saved_at_unix, "payload": payload.duplicate(true)}}
+	var writer_spy := func(envelope: Dictionary) -> Dictionary:
+		writer_calls[0] += 1
+		return {"ok": true, "phase": "spy_write"}
+	var invalid_mineral_snapshot: Dictionary = structured_save_result.duplicate(true)
+	invalid_mineral_snapshot["data"]["minerals"] = []
+	var invalid_mineral_pipeline: Dictionary = world.call("_run_structured_save_pipeline", invalid_mineral_snapshot, now, envelope_builder_spy, writer_spy)
+	_expect(not bool(invalid_mineral_pipeline.get("ok", true)), "save pipeline rejects invalid Mineral Registry data")
+	_expect(builder_calls[0] == 0 and writer_calls[0] == 0, "invalid Mineral Registry snapshot calls neither Envelope Builder nor Writer")
+	var invalid_crop_snapshot: Dictionary = structured_save_result.duplicate(true)
+	invalid_crop_snapshot["data"]["crops"] = []
+	var invalid_crop_pipeline: Dictionary = world.call("_run_structured_save_pipeline", invalid_crop_snapshot, now, envelope_builder_spy, writer_spy)
+	_expect(not bool(invalid_crop_pipeline.get("ok", true)), "save pipeline rejects invalid Crop Registry data")
+	_expect(builder_calls[0] == 0 and writer_calls[0] == 0, "invalid Crop Registry snapshot calls neither Envelope Builder nor Writer")
+	var invalid_object_pipeline: Dictionary = world.call("_run_structured_save_pipeline", malformed_snapshot, now, envelope_builder_spy, writer_spy)
+	_expect(not bool(invalid_object_pipeline.get("ok", true)), "save pipeline rejects invalid WorldObject Registry data")
+	_expect(builder_calls[0] == 0 and writer_calls[0] == 0, "invalid WorldObject Registry snapshot calls neither Envelope Builder nor Writer")
+	var recovery_pipeline: Dictionary = world.call("_run_structured_save_pipeline", rejected_snapshot, now, envelope_builder_spy, writer_spy)
+	_expect(not bool(recovery_pipeline.get("ok", true)), "save pipeline rejects a recovery-required snapshot")
+	_expect(builder_calls[0] == 0 and writer_calls[0] == 0, "recovery-required snapshot calls neither Envelope Builder nor Writer")
+	var healthy_pipeline: Dictionary = world.call("_run_structured_save_pipeline", structured_save_result, now, envelope_builder_spy, writer_spy)
+	_expect(bool(healthy_pipeline.get("ok", false)) and str(healthy_pipeline.get("phase", "")) == "spy_write", "healthy snapshot reaches the injected Writer")
+	_expect(builder_calls[0] == 1 and writer_calls[0] == 1, "healthy snapshot calls Envelope Builder and Writer exactly once")
 	var preflight_status_after: Dictionary = world.call("get_world_session_status")
 	_expect(world.world_seed == preflight_world_seed, "save preflight validation does not change the live world seed")
 	_expect(int(preflight_status_after.get("saved_vein_count", -1)) == preflight_saved_vein_count, "save preflight validation does not mutate the live Mineral Registry")
