@@ -918,6 +918,28 @@ func _prepare_structured_save_payload(snapshot_result: Variant) -> Dictionary:
 		return {"ok": false, "reason": "quick_use_payload_validation_failed", "recovery_required": true}
 	return {"ok": true, "recovery_required": false, "data": payload.duplicate(true)}
 
+func _run_structured_save_pipeline(snapshot_result: Variant, saved_at_unix: int, envelope_builder: Callable, writer: Callable) -> Dictionary:
+	# The only route from a structured snapshot to a writer. Preflight must finish
+	# before either injected boundary is invoked, so rejected snapshots perform zero work.
+	var preflight: Dictionary = _prepare_structured_save_payload(snapshot_result)
+	if not bool(preflight.get("ok", false)):
+		return preflight
+	if not envelope_builder.is_valid() or not writer.is_valid():
+		return {"ok": false, "reason": "save_pipeline_dependency_unavailable", "recovery_required": true}
+	var payload_value: Variant = preflight.get("data", null)
+	if not (payload_value is Dictionary):
+		return {"ok": false, "reason": "save_pipeline_payload_unavailable", "recovery_required": true}
+	var envelope_result: Variant = envelope_builder.call(payload_value, saved_at_unix)
+	if not (envelope_result is Dictionary) or not bool(envelope_result.get("ok", true)):
+		return {"ok": false, "reason": "save_envelope_build_failed", "recovery_required": false}
+	var envelope_value: Variant = envelope_result.get("envelope", null)
+	if not (envelope_value is Dictionary):
+		return {"ok": false, "reason": "save_envelope_unavailable", "recovery_required": false}
+	var write_result: Variant = writer.call(envelope_value)
+	if not (write_result is Dictionary):
+		return {"ok": false, "reason": "save_writer_returned_invalid_result", "recovery_required": true}
+	return write_result
+
 func serialize_stream_state_result() -> Dictionary:
 	var result: Dictionary = super.serialize_stream_state_result()
 	if not bool(result.get("ok", false)):
