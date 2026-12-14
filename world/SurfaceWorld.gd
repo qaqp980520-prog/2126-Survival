@@ -924,13 +924,18 @@ func _run_structured_save_pipeline(snapshot_result: Variant, saved_at_unix: int,
 	var preflight: Dictionary = _prepare_structured_save_payload(snapshot_result)
 	if not bool(preflight.get("ok", false)):
 		return preflight
+	if saved_at_unix <= 0:
+		return {"ok": false, "reason": "invalid_save_timestamp", "recovery_required": false}
 	if not envelope_builder.is_valid() or not writer.is_valid():
 		return {"ok": false, "reason": "save_pipeline_dependency_unavailable", "recovery_required": true}
 	var payload_value: Variant = preflight.get("data", null)
 	if not (payload_value is Dictionary):
 		return {"ok": false, "reason": "save_pipeline_payload_unavailable", "recovery_required": true}
 	var envelope_result: Variant = envelope_builder.call(payload_value, saved_at_unix)
-	if not (envelope_result is Dictionary) or not bool(envelope_result.get("ok", true)):
+	if not (envelope_result is Dictionary):
+		return {"ok": false, "reason": "save_envelope_build_failed", "recovery_required": false}
+	var envelope_ok: Variant = envelope_result.get("ok", null)
+	if not (envelope_ok is bool) or not bool(envelope_ok):
 		return {"ok": false, "reason": "save_envelope_build_failed", "recovery_required": false}
 	var envelope_value: Variant = envelope_result.get("envelope", null)
 	if not (envelope_value is Dictionary):
@@ -938,6 +943,9 @@ func _run_structured_save_pipeline(snapshot_result: Variant, saved_at_unix: int,
 	var write_result: Variant = writer.call(envelope_value)
 	if not (write_result is Dictionary):
 		return {"ok": false, "reason": "save_writer_returned_invalid_result", "recovery_required": true}
+	var write_ok: Variant = write_result.get("ok", null)
+	if not (write_ok is bool):
+		return {"ok": false, "reason": "save_writer_returned_ambiguous_result", "recovery_required": true}
 	return write_result
 
 func serialize_stream_state_result() -> Dictionary:
