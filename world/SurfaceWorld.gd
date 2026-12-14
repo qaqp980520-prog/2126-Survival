@@ -955,13 +955,15 @@ func save_game(path: String = "user://saves/surface_world.save") -> Dictionary:
 func load_game(path: String = "user://saves/surface_world.save") -> Dictionary:
 	return SurfaceWorldSaveCoordinatorScript.load_world(self, path)
 
-func _validate_saved_payload_for_store(payload: Dictionary) -> bool:
-	var result: Dictionary = _prepare_structured_save_payload({
+func _validate_saved_payload_report(payload: Dictionary) -> Dictionary:
+	return _prepare_structured_save_payload({
 		"ok": true,
 		"recovery_required": false,
 		"data": payload
 	})
-	return bool(result.get("ok", false))
+
+func _validate_saved_payload_for_store(payload: Dictionary) -> bool:
+	return bool(_validate_saved_payload_report(payload).get("ok", false))
 
 func serialize_stream_state_result() -> Dictionary:
 	var result: Dictionary = super.serialize_stream_state_result()
