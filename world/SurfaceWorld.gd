@@ -815,6 +815,139 @@ func _interact_nearest_mineral(_now_unix: int = -1, selected_vein: Node3D = null
 		_world_object_action_message = "Mining rejected: inventory full or vein depleted."
 	_refresh_hud()
 	return {"ok": accepted > 0, "action": "mined" if accepted > 0 else "rejected", "item_id": item_id, "amount": accepted, "remaining": int(nearest.get("remaining_units")), "message": _world_object_action_message}
+func _is_finite_save_vector(value: Variant) -> bool:
+	if not (value is Array) or value.size() != 3:
+		return false
+	for component in value:
+		if not (component is int or component is float) or not is_finite(float(component)):
+			return false
+	return true
+
+func _prepare_structured_save_payload(snapshot_result: Variant) -> Dictionary:
+	# This is a side-effect-free preflight. It must run before Envelope creation or disk I/O.
+	if not (snapshot_result is Dictionary):
+		return {"ok": false, "reason": "invalid_snapshot_result", "recovery_required": true}
+	var ok_value: Variant = snapshot_result.get("ok", false)
+	if not (ok_value is bool) or not bool(ok_value):
+		return {
+			"ok": false,
+			"reason": str(snapshot_result.get("reason", "snapshot_not_healthy")),
+			"recovery_required": bool(snapshot_result.get("recovery_required", true))
+		}
+	var recovery_value: Variant = snapshot_result.get("recovery_required", null)
+	if not (recovery_value is bool) or bool(recovery_value):
+		return {"ok": false, "reason": "snapshot_recovery_required", "recovery_required": true}
+	var payload_value: Variant = snapshot_result.get("data", null)
+	if not (payload_value is Dictionary):
+		return {"ok": false, "reason": "invalid_snapshot_payload", "recovery_required": true}
+	var payload: Dictionary = payload_value
+	var schema_value: Variant = payload.get("schema_version", null)
+	if not (schema_value is int) or int(schema_value) != 1:
+		return {"ok": false, "reason": "unsupported_snapshot_schema", "recovery_required": true}
+	if not _is_finite_save_vector(payload.get("player_position", null)):
+		return {"ok": false, "reason": "invalid_snapshot_player_position", "recovery_required": true}
+	if not _is_finite_save_vector(payload.get("surface_return_position", null)):
+		return {"ok": false, "reason": "invalid_surface_return_position", "recovery_required": true}
+	var seed_value: Variant = payload.get("world_seed", null)
+	if not (seed_value is int or seed_value is float) or not is_finite(float(seed_value)):
+		return {"ok": false, "reason": "invalid_world_seed", "recovery_required": true}
+	if float(seed_value) < 0.0 or float(seed_value) > float(MAX_WORLD_SEED) or not is_equal_approx(float(seed_value), roundf(float(seed_value))):
+		return {"ok": false, "reason": "world_seed_out_of_range", "recovery_required": true}
+	var layer_value: Variant = payload.get("location_layer", null)
+	if not (layer_value is String) or not ["surface", "underground"].has(str(layer_value)):
+		return {"ok": false, "reason": "invalid_location_layer", "recovery_required": true}
+	var depth_value: Variant = payload.get("mine_depth", null)
+	if not (depth_value is int) or int(depth_value) < 0 or int(depth_value) > UndergroundMineDirectorScript.MAX_LAYER_INDEX:
+		return {"ok": false, "reason": "invalid_mine_depth", "recovery_required": true}
+	if str(layer_value) == "surface" and int(depth_value) != 0:
+		return {"ok": false, "reason": "surface_snapshot_has_mine_depth", "recovery_required": true}
+	if str(layer_value) == "underground":
+		if mine_director == null:
+			return {"ok": false, "reason": "mine_director_unavailable", "recovery_required": true}
+		var target_position := Vector3(
+			float(payload["player_position"][0]),
+			float(payload["player_position"][1]),
+			float(payload["player_position"][2])
+		)
+		if mine_director.get_layer_index(target_position) != int(depth_value):
+			return {"ok": false, "reason": "mine_depth_position_mismatch", "recovery_required": true}
+	var minerals_value: Variant = payload.get("minerals", null)
+	if not (minerals_value is Dictionary):
+		return {"ok": false, "reason": "invalid_mineral_payload", "recovery_required": true}
+	var mineral_probe: Node = RegistryScript.new()
+	var minerals_valid: bool = bool(mineral_probe.call("validate_save_dict", minerals_value, int(Time.get_unix_time_from_system())))
+	mineral_probe.free()
+	if not minerals_valid:
+		return {"ok": false, "reason": "mineral_payload_validation_failed", "recovery_required": true}
+	var crops_value: Variant = payload.get("crops", null)
+	if not (crops_value is Dictionary):
+		return {"ok": false, "reason": "invalid_crop_payload", "recovery_required": true}
+	var crop_probe: Node = CropRegistryScript.new()
+	var crops_valid: bool = bool(crop_probe.call("validate_save_dict", crops_value))
+	crop_probe.free()
+	if not crops_valid:
+		return {"ok": false, "reason": "crop_payload_validation_failed", "recovery_required": true}
+	var objects_value: Variant = payload.get("world_objects", null)
+	if not (objects_value is Dictionary):
+		return {"ok": false, "reason": "invalid_world_object_payload", "recovery_required": true}
+	var object_probe: Node = ObjectStateRegistryScript.new()
+	var objects_valid: bool = bool(object_probe.call("validate_save_dict", objects_value))
+	object_probe.free()
+	if not objects_valid:
+		return {"ok": false, "reason": "world_object_payload_validation_failed", "recovery_required": true}
+	var inventory_value: Variant = payload.get("inventory", null)
+	if not (inventory_value is Dictionary):
+		return {"ok": false, "reason": "invalid_inventory_payload", "recovery_required": true}
+	var inventory_probe: RefCounted = InventoryModelScript.new()
+	var inventory_valid: bool = bool(inventory_probe.call("load_save_dict", inventory_value))
+	if not inventory_valid:
+		return {"ok": false, "reason": "inventory_payload_validation_failed", "recovery_required": true}
+	var stamina_value: Variant = payload.get("stamina", null)
+	if not (stamina_value is Dictionary):
+		return {"ok": false, "reason": "invalid_stamina_payload", "recovery_required": true}
+	var stamina_probe: RefCounted = StaminaScript.new()
+	var stamina_valid: bool = bool(stamina_probe.call("validate_save_dict", stamina_value))
+	if not stamina_valid:
+		return {"ok": false, "reason": "stamina_payload_validation_failed", "recovery_required": true}
+	var quick_use_value: Variant = payload.get("quick_use", null)
+	if not (quick_use_value is Dictionary):
+		return {"ok": false, "reason": "invalid_quick_use_payload", "recovery_required": true}
+	var quick_use_probe: RefCounted = QuickUseScript.new()
+	var quick_use_valid: bool = bool(quick_use_probe.call("validate_save_dict", quick_use_value))
+	if not quick_use_valid:
+		return {"ok": false, "reason": "quick_use_payload_validation_failed", "recovery_required": true}
+	return {"ok": true, "recovery_required": false, "data": payload.duplicate(true)}
+
+func _run_structured_save_pipeline(snapshot_result: Variant, saved_at_unix: int, envelope_builder: Callable, writer: Callable) -> Dictionary:
+	# The only route from a structured snapshot to a writer. Preflight must finish
+	# before either injected boundary is invoked, so rejected snapshots perform zero work.
+	var preflight: Dictionary = _prepare_structured_save_payload(snapshot_result)
+	if not bool(preflight.get("ok", false)):
+		return preflight
+	if saved_at_unix <= 0:
+		return {"ok": false, "reason": "invalid_save_timestamp", "recovery_required": false}
+	if not envelope_builder.is_valid() or not writer.is_valid():
+		return {"ok": false, "reason": "save_pipeline_dependency_unavailable", "recovery_required": true}
+	var payload_value: Variant = preflight.get("data", null)
+	if not (payload_value is Dictionary):
+		return {"ok": false, "reason": "save_pipeline_payload_unavailable", "recovery_required": true}
+	var envelope_result: Variant = envelope_builder.call(payload_value, saved_at_unix)
+	if not (envelope_result is Dictionary):
+		return {"ok": false, "reason": "save_envelope_build_failed", "recovery_required": false}
+	var envelope_ok: Variant = envelope_result.get("ok", null)
+	if not (envelope_ok is bool) or not bool(envelope_ok):
+		return {"ok": false, "reason": "save_envelope_build_failed", "recovery_required": false}
+	var envelope_value: Variant = envelope_result.get("envelope", null)
+	if not (envelope_value is Dictionary):
+		return {"ok": false, "reason": "save_envelope_unavailable", "recovery_required": false}
+	var write_result: Variant = writer.call(envelope_value)
+	if not (write_result is Dictionary):
+		return {"ok": false, "reason": "save_writer_returned_invalid_result", "recovery_required": true}
+	var write_ok: Variant = write_result.get("ok", null)
+	if not (write_ok is bool):
+		return {"ok": false, "reason": "save_writer_returned_ambiguous_result", "recovery_required": true}
+	return write_result
+
 func serialize_stream_state_result() -> Dictionary:
 	var result: Dictionary = super.serialize_stream_state_result()
 	if not bool(result.get("ok", false)):

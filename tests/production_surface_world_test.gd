@@ -86,6 +86,83 @@ func _run() -> void:
 	_expect(structured_save_payload.get("location_layer", "") == "surface", "structured SurfaceWorld payload retains the active surface/underground layer")
 	_expect(structured_save_payload.has("mine_depth") and structured_save_payload.has("world_seed"), "structured SurfaceWorld payload retains mine depth and world seed")
 	_expect(structured_save_payload.has("stamina") and structured_save_payload.has("quick_use") and structured_save_payload.has("surface_return_position"), "structured SurfaceWorld payload retains survival and return-position state")
+	var preflight_player_position: Vector3 = world.player.global_position
+	var prepared_save_result: Dictionary = world.call("_prepare_structured_save_payload", structured_save_result)
+	_expect(bool(prepared_save_result.get("ok", false)) and not bool(prepared_save_result.get("recovery_required", true)), "healthy structured snapshot passes side-effect-free save preflight")
+	var prepared_save_payload: Dictionary = prepared_save_result.get("data", {})
+	_expect(prepared_save_payload is Dictionary and prepared_save_payload.has("minerals") and prepared_save_payload.has("crops") and prepared_save_payload.has("world_objects"), "save preflight requires all three validated Registry payloads")
+	var original_preflight_x: float = float(structured_save_payload["player_position"][0])
+	if prepared_save_payload.has("player_position"):
+		prepared_save_payload["player_position"][0] = original_preflight_x + 1234.0
+	_expect(is_equal_approx(float(structured_save_payload["player_position"][0]), original_preflight_x), "save preflight returns a deep copy without mutating the source snapshot")
+	var rejected_snapshot: Dictionary = {"ok": false, "reason": "injected_registry_recovery", "recovery_required": true}
+	var rejected_preflight: Dictionary = world.call("_prepare_structured_save_payload", rejected_snapshot)
+	_expect(not bool(rejected_preflight.get("ok", true)) and bool(rejected_preflight.get("recovery_required", false)), "save preflight rejects a Registry recovery result")
+	var incomplete_snapshot: Dictionary = structured_save_result.duplicate(true)
+	incomplete_snapshot.erase("recovery_required")
+	var incomplete_preflight: Dictionary = world.call("_prepare_structured_save_payload", incomplete_snapshot)
+	_expect(not bool(incomplete_preflight.get("ok", true)), "save preflight fails closed when recovery status is missing")
+	var malformed_snapshot: Dictionary = structured_save_result.duplicate(true)
+	malformed_snapshot["data"]["world_objects"] = []
+	var malformed_preflight: Dictionary = world.call("_prepare_structured_save_payload", malformed_snapshot)
+	_expect(not bool(malformed_preflight.get("ok", true)), "save preflight rejects malformed world-object payloads")
+	var invalid_layer_snapshot: Dictionary = structured_save_result.duplicate(true)
+	invalid_layer_snapshot["data"]["location_layer"] = "unknown"
+	var invalid_layer_preflight: Dictionary = world.call("_prepare_structured_save_payload", invalid_layer_snapshot)
+	_expect(not bool(invalid_layer_preflight.get("ok", true)), "save preflight rejects invalid SurfaceWorld layer metadata")
+	_expect(world.player.global_position == preflight_player_position, "save preflight validation does not change the live player position")
+	var preflight_world_seed: int = world.world_seed
+	var preflight_status_before: Dictionary = world.call("get_world_session_status")
+	var preflight_saved_vein_count: int = int(preflight_status_before.get("saved_vein_count", -1))
+	var invalid_seed_snapshot: Dictionary = structured_save_result.duplicate(true)
+	invalid_seed_snapshot["data"]["world_seed"] = 2147483648
+	var invalid_seed_preflight: Dictionary = world.call("_prepare_structured_save_payload", invalid_seed_snapshot)
+	_expect(not bool(invalid_seed_preflight.get("ok", true)), "save preflight rejects an out-of-range world seed")
+	var invalid_inventory_snapshot: Dictionary = structured_save_result.duplicate(true)
+	invalid_inventory_snapshot["data"]["inventory"] = []
+	var invalid_inventory_preflight: Dictionary = world.call("_prepare_structured_save_payload", invalid_inventory_snapshot)
+	_expect(not bool(invalid_inventory_preflight.get("ok", true)), "save preflight rejects a non-dictionary inventory payload")
+	var builder_calls: Array = [0]
+	var writer_calls: Array = [0]
+	var envelope_builder_spy := func(payload: Dictionary, saved_at_unix: int) -> Dictionary:
+		builder_calls[0] += 1
+		return {"ok": true, "envelope": {"saved_at_unix": saved_at_unix, "payload": payload.duplicate(true)}}
+	var writer_spy := func(envelope: Dictionary) -> Dictionary:
+		writer_calls[0] += 1
+		return {"ok": true, "phase": "spy_write"}
+	var invalid_mineral_snapshot: Dictionary = structured_save_result.duplicate(true)
+	invalid_mineral_snapshot["data"]["minerals"] = []
+	var invalid_mineral_pipeline: Dictionary = world.call("_run_structured_save_pipeline", invalid_mineral_snapshot, now, envelope_builder_spy, writer_spy)
+	_expect(not bool(invalid_mineral_pipeline.get("ok", true)), "save pipeline rejects invalid Mineral Registry data")
+	_expect(builder_calls[0] == 0 and writer_calls[0] == 0, "invalid Mineral Registry snapshot calls neither Envelope Builder nor Writer")
+	var invalid_crop_snapshot: Dictionary = structured_save_result.duplicate(true)
+	invalid_crop_snapshot["data"]["crops"] = []
+	var invalid_crop_pipeline: Dictionary = world.call("_run_structured_save_pipeline", invalid_crop_snapshot, now, envelope_builder_spy, writer_spy)
+	_expect(not bool(invalid_crop_pipeline.get("ok", true)), "save pipeline rejects invalid Crop Registry data")
+	_expect(builder_calls[0] == 0 and writer_calls[0] == 0, "invalid Crop Registry snapshot calls neither Envelope Builder nor Writer")
+	var invalid_object_pipeline: Dictionary = world.call("_run_structured_save_pipeline", malformed_snapshot, now, envelope_builder_spy, writer_spy)
+	_expect(not bool(invalid_object_pipeline.get("ok", true)), "save pipeline rejects invalid WorldObject Registry data")
+	_expect(builder_calls[0] == 0 and writer_calls[0] == 0, "invalid WorldObject Registry snapshot calls neither Envelope Builder nor Writer")
+	var recovery_pipeline: Dictionary = world.call("_run_structured_save_pipeline", rejected_snapshot, now, envelope_builder_spy, writer_spy)
+	_expect(not bool(recovery_pipeline.get("ok", true)), "save pipeline rejects a recovery-required snapshot")
+	_expect(builder_calls[0] == 0 and writer_calls[0] == 0, "recovery-required snapshot calls neither Envelope Builder nor Writer")
+	var healthy_pipeline: Dictionary = world.call("_run_structured_save_pipeline", structured_save_result, now, envelope_builder_spy, writer_spy)
+	_expect(bool(healthy_pipeline.get("ok", false)) and str(healthy_pipeline.get("phase", "")) == "spy_write", "healthy snapshot reaches the injected Writer")
+	_expect(builder_calls[0] == 1 and writer_calls[0] == 1, "healthy snapshot calls Envelope Builder and Writer exactly once")
+	var writer_calls_after_healthy: int = writer_calls[0]
+	var failed_builder := func(_payload: Dictionary, _saved_at_unix: int) -> Dictionary:
+		return {"ok": false, "reason": "injected_builder_failure"}
+	var failed_build_pipeline: Dictionary = world.call("_run_structured_save_pipeline", structured_save_result, now, failed_builder, writer_spy)
+	_expect(not bool(failed_build_pipeline.get("ok", true)), "save pipeline propagates Envelope Builder failure")
+	_expect(writer_calls[0] == writer_calls_after_healthy, "Envelope Builder failure never reaches Writer")
+	var invalid_timestamp_pipeline: Dictionary = world.call("_run_structured_save_pipeline", structured_save_result, 0, envelope_builder_spy, writer_spy)
+	_expect(not bool(invalid_timestamp_pipeline.get("ok", true)), "save pipeline rejects non-positive save timestamps")
+	_expect(builder_calls[0] == 1 and writer_calls[0] == writer_calls_after_healthy, "invalid timestamp calls neither Envelope Builder nor Writer")
+	var preflight_status_after: Dictionary = world.call("get_world_session_status")
+	_expect(world.world_seed == preflight_world_seed, "save preflight validation does not change the live world seed")
+	_expect(int(preflight_status_after.get("saved_vein_count", -1)) == preflight_saved_vein_count, "save preflight validation does not mutate the live Mineral Registry")
+	_expect(int(preflight_status_after.get("saved_world_object_count", -1)) == int(preflight_status_before.get("saved_world_object_count", -2)), "save preflight validation does not mutate the live world-object Registry")
+	_expect(int(preflight_status_after.get("saved_crop_count", -1)) == int(preflight_status_before.get("saved_crop_count", -2)), "save preflight validation does not mutate the live Crop Registry")
 	var save_payload: Dictionary = world.call("serialize_stream_state")
 	_expect(not save_payload.is_empty() and save_payload.has("world_objects") and save_payload.has("inventory"), "legacy save payload remains backward compatible")
 	_expect(save_payload.get("location_layer", "") == "surface" and save_payload.has("world_seed"), "legacy payload preserves SurfaceWorld-specific fields")
