@@ -843,7 +843,8 @@ func _prepare_structured_save_payload(snapshot_result: Variant) -> Dictionary:
 		return {"ok": false, "reason": "invalid_snapshot_payload", "recovery_required": true}
 	var payload: Dictionary = payload_value
 	var schema_value: Variant = payload.get("schema_version", null)
-	if not (schema_value is int) or int(schema_value) != 1:
+	var schema_is_integral_number: bool = schema_value is int or (schema_value is float and is_finite(float(schema_value)) and floorf(float(schema_value)) == float(schema_value))
+	if not schema_is_integral_number or int(schema_value) != 1:
 		return {
 			"ok": false,
 			"reason": "unsupported_snapshot_schema",
