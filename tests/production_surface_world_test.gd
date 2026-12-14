@@ -104,6 +104,14 @@ func _run() -> void:
 	string_schema_snapshot["data"]["schema_version"] = "1"
 	var string_schema_preflight: Dictionary = world.call("_prepare_structured_save_payload", string_schema_snapshot)
 	_expect(not bool(string_schema_preflight.get("ok", true)), "save preflight rejects string schema versions")
+	var fractional_depth_snapshot: Dictionary = json_roundtrip_snapshot.duplicate(true)
+	fractional_depth_snapshot["data"]["mine_depth"] = 0.5
+	var fractional_depth_preflight: Dictionary = world.call("_prepare_structured_save_payload", fractional_depth_snapshot)
+	_expect(not bool(fractional_depth_preflight.get("ok", true)), "save preflight rejects fractional mine depths after JSON round-trip")
+	var string_depth_snapshot: Dictionary = json_roundtrip_snapshot.duplicate(true)
+	string_depth_snapshot["data"]["mine_depth"] = "0"
+	var string_depth_preflight: Dictionary = world.call("_prepare_structured_save_payload", string_depth_snapshot)
+	_expect(not bool(string_depth_preflight.get("ok", true)), "save preflight rejects string mine depths")
 	_expect(prepared_save_payload is Dictionary and prepared_save_payload.has("minerals") and prepared_save_payload.has("crops") and prepared_save_payload.has("world_objects"), "save preflight requires all three validated Registry payloads")
 	var original_preflight_x: float = float(structured_save_payload["player_position"][0])
 	if prepared_save_payload.has("player_position"):
