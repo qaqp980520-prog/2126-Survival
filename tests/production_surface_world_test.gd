@@ -149,6 +149,15 @@ func _run() -> void:
 	var healthy_pipeline: Dictionary = world.call("_run_structured_save_pipeline", structured_save_result, now, envelope_builder_spy, writer_spy)
 	_expect(bool(healthy_pipeline.get("ok", false)) and str(healthy_pipeline.get("phase", "")) == "spy_write", "healthy snapshot reaches the injected Writer")
 	_expect(builder_calls[0] == 1 and writer_calls[0] == 1, "healthy snapshot calls Envelope Builder and Writer exactly once")
+	var writer_calls_after_healthy: int = writer_calls[0]
+	var failed_builder := func(_payload: Dictionary, _saved_at_unix: int) -> Dictionary:
+		return {"ok": false, "reason": "injected_builder_failure"}
+	var failed_build_pipeline: Dictionary = world.call("_run_structured_save_pipeline", structured_save_result, now, failed_builder, writer_spy)
+	_expect(not bool(failed_build_pipeline.get("ok", true)), "save pipeline propagates Envelope Builder failure")
+	_expect(writer_calls[0] == writer_calls_after_healthy, "Envelope Builder failure never reaches Writer")
+	var invalid_timestamp_pipeline: Dictionary = world.call("_run_structured_save_pipeline", structured_save_result, 0, envelope_builder_spy, writer_spy)
+	_expect(not bool(invalid_timestamp_pipeline.get("ok", true)), "save pipeline rejects non-positive save timestamps")
+	_expect(builder_calls[0] == 1 and writer_calls[0] == writer_calls_after_healthy, "invalid timestamp calls neither Envelope Builder nor Writer")
 	var preflight_status_after: Dictionary = world.call("get_world_session_status")
 	_expect(world.world_seed == preflight_world_seed, "save preflight validation does not change the live world seed")
 	_expect(int(preflight_status_after.get("saved_vein_count", -1)) == preflight_saved_vein_count, "save preflight validation does not mutate the live Mineral Registry")
