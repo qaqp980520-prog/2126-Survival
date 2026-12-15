@@ -71,7 +71,22 @@ func _run() -> void:
 	_expect(not bool(crate.call("validate_world_object_state", fractional_crate_state)), "world-object validator rejects fractional loot counts")
 	var string_crate_state: Dictionary = json_crate_state.duplicate(true)
 	string_crate_state["loot_remaining"] = "2"
+
 	_expect(not bool(crate.call("validate_world_object_state", string_crate_state)), "world-object validator rejects string loot counts")
+	var terrain_patch: Node = origin.get_node_or_null("TerrainPatch")
+	_expect(terrain_patch != null, "origin chunk exposes its persistent TerrainPatch")
+	if terrain_patch != null:
+		var terrain_json_state: Dictionary = JSON.parse_string(JSON.stringify(terrain_patch.call("get_world_object_state")))
+		_expect(bool(terrain_patch.call("validate_world_object_state", terrain_json_state)), "terrain patch accepts its exact integral default state after JSON round-trip")
+		var fractional_height_state: Dictionary = terrain_json_state.duplicate(true)
+		fractional_height_state["height_level"] = 0.5
+		_expect(not bool(terrain_patch.call("validate_world_object_state", fractional_height_state)), "terrain patch rejects fractional height levels")
+		var fractional_revision_state: Dictionary = terrain_json_state.duplicate(true)
+		fractional_revision_state["revision"] = 0.5
+		_expect(not bool(terrain_patch.call("validate_world_object_state", fractional_revision_state)), "terrain patch rejects fractional revisions")
+		var string_height_state: Dictionary = terrain_json_state.duplicate(true)
+		string_height_state["height_level"] = "0"
+		_expect(not bool(terrain_patch.call("validate_world_object_state", string_height_state)), "terrain patch rejects string height levels")
 	_expect(origin.get_node_or_null("Ground") != null, "shared factory creates a collidable ground body")
 	_expect(origin.get_node_or_null("Ore_0_0") != null, "shared factory creates the mineral node")
 	_expect(origin.get_node_or_null("CropPlot_0") != null and origin.get_node_or_null("CropPlot_1") != null, "shared factory creates both crop plots")
