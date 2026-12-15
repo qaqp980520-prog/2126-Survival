@@ -31,5 +31,6 @@ static func load_world(world: Node, path: String = DEFAULT_SAVE_PATH) -> Diction
 	if not (payload_value is Dictionary):
 		return {"ok": false, "phase": "restore_preflight", "reason": "validated_payload_unavailable"}
 	if not bool(world.call("restore_stream_state", payload_value, int(Time.get_unix_time_from_system()))):
-		return {"ok": false, "phase": "restore", "reason": "world_restore_rejected", "recovery_required": true}
+		var restore_report: Dictionary = world.call("get_last_restore_report") if world.has_method("get_last_restore_report") else {}
+		return {"ok": false, "phase": "restore", "reason": "world_restore_rejected", "restore_report": restore_report, "recovery_required": true}
 	return {"ok": true, "phase": "complete", "saved_at_unix": int(report.get("saved_at_unix", 0)), "path": path}
