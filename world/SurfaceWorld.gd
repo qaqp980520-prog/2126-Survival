@@ -1047,7 +1047,7 @@ func restore_stream_state(payload: Dictionary, now_unix: int = -1) -> bool:
 			target_depth = mine_director.get_layer_index(target_position) if mine_director != null else -1
 		if mine_director == null or target_depth < 0 or mine_director.get_layer_index(target_position) != target_depth:
 			return false
-	elif payload.has("mine_depth") and (not (payload.get("mine_depth") is int) or int(payload.get("mine_depth")) != 0):
+	elif payload.has("mine_depth") and (not _is_finite_integral_save_number(payload.get("mine_depth")) or float(payload.get("mine_depth")) != 0.0):
 		return false
 	var next_return_position: Vector3 = MINE_ENTRY_SURFACE_RETURN
 	if payload.has("surface_return_position"):
