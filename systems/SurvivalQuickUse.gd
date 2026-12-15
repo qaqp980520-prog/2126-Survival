@@ -87,15 +87,23 @@ func to_save_dict() -> Dictionary:
 		"selected_slot": selected_slot
 	}
 
+func _is_finite_integral_save_number(value: Variant) -> bool:
+	if value is int:
+		return true
+	if not (value is float):
+		return false
+	var numeric: float = float(value)
+	return is_finite(numeric) and floorf(numeric) == numeric
+
 func validate_save_dict(data: Dictionary) -> bool:
 	if data.size() != 3 or not data.has("schema_version") or not data.has("slots") or not data.has("selected_slot"):
 		return false
 	var schema: Variant = data.get("schema_version")
 	var raw_slots: Variant = data.get("slots")
 	var selected: Variant = data.get("selected_slot")
-	if not (schema is int) or int(schema) != SAVE_SCHEMA_VERSION:
+	if not _is_finite_integral_save_number(schema) or int(schema) != SAVE_SCHEMA_VERSION:
 		return false
-	if not (selected is int) or int(selected) < 0 or int(selected) >= SLOT_COUNT:
+	if not _is_finite_integral_save_number(selected) or int(selected) < 0 or int(selected) >= SLOT_COUNT:
 		return false
 	if not (raw_slots is Array) or raw_slots.size() != SLOT_COUNT:
 		return false
