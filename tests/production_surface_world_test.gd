@@ -63,7 +63,14 @@ func _run() -> void:
 	_expect(crate != null, "origin chunk creates a salvage crate")
 	if crate == null:
 		_finish(1)
-		return
+		return	var json_crate_state: Dictionary = JSON.parse_string(JSON.stringify(crate.call("get_world_object_state")))
+	_expect(bool(crate.call("validate_world_object_state", json_crate_state)), "world-object validator accepts integral loot count after JSON round-trip")
+	var fractional_crate_state: Dictionary = json_crate_state.duplicate(true)
+	fractional_crate_state["loot_remaining"] = 1.5
+	_expect(not bool(crate.call("validate_world_object_state", fractional_crate_state)), "world-object validator rejects fractional loot counts")
+	var string_crate_state: Dictionary = json_crate_state.duplicate(true)
+	string_crate_state["loot_remaining"] = "2"
+	_expect(not bool(crate.call("validate_world_object_state", string_crate_state)), "world-object validator rejects string loot counts")
 	_expect(origin.get_node_or_null("Ground") != null, "shared factory creates a collidable ground body")
 	_expect(origin.get_node_or_null("Ore_0_0") != null, "shared factory creates the mineral node")
 	_expect(origin.get_node_or_null("CropPlot_0") != null and origin.get_node_or_null("CropPlot_1") != null, "shared factory creates both crop plots")
