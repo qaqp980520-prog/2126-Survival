@@ -98,6 +98,12 @@ func _run() -> void:
 	_expect(bool(json_roundtrip_preflight.get("ok", false)), "save preflight accepts integral schema version after JSON round-trip")
 	var stamina_roundtrip: Dictionary = JSON.parse_string(JSON.stringify(world.get("stamina").call("to_save_dict")))
 	_expect(bool(world.get("stamina").call("validate_save_dict", stamina_roundtrip)), "stamina validator accepts integral schema after JSON round-trip")
+	var fractional_stamina_schema: Dictionary = stamina_roundtrip.duplicate(true)
+	fractional_stamina_schema["schema_version"] = 1.5
+	_expect(not bool(world.get("stamina").call("validate_save_dict", fractional_stamina_schema)), "stamina validator rejects fractional schema versions")
+	var string_stamina_schema: Dictionary = stamina_roundtrip.duplicate(true)
+	string_stamina_schema["schema_version"] = "1"
+	_expect(not bool(world.get("stamina").call("validate_save_dict", string_stamina_schema)), "stamina validator rejects string schema versions")
 	var fractional_schema_snapshot: Dictionary = structured_save_result.duplicate(true)
 	fractional_schema_snapshot["data"]["schema_version"] = 1.5
 	var fractional_schema_preflight: Dictionary = world.call("_prepare_structured_save_payload", fractional_schema_snapshot)
