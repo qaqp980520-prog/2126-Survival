@@ -90,6 +90,50 @@ func _run() -> void:
 	var prepared_save_result: Dictionary = world.call("_prepare_structured_save_payload", structured_save_result)
 	_expect(bool(prepared_save_result.get("ok", false)) and not bool(prepared_save_result.get("recovery_required", true)), "healthy structured snapshot passes side-effect-free save preflight")
 	var prepared_save_payload: Dictionary = prepared_save_result.get("data", {})
+	var json_roundtrip_payload: Variant = JSON.parse_string(JSON.stringify(structured_save_payload))
+	var json_roundtrip_snapshot: Dictionary = structured_save_result.duplicate(true)
+	json_roundtrip_snapshot["data"] = json_roundtrip_payload
+	var json_roundtrip_preflight: Dictionary = world.call("_prepare_structured_save_payload", json_roundtrip_snapshot)
+	_expect(json_roundtrip_payload is Dictionary and json_roundtrip_payload.get("schema_version") is float, "JSON round-trip exposes numeric snapshot schema as a float")
+	_expect(bool(json_roundtrip_preflight.get("ok", false)), "save preflight accepts integral schema version after JSON round-trip")
+	var stamina_roundtrip: Dictionary = JSON.parse_string(JSON.stringify(world.get("stamina").call("to_save_dict")))
+	_expect(bool(world.get("stamina").call("validate_save_dict", stamina_roundtrip)), "stamina validator accepts integral schema after JSON round-trip")
+	var fractional_stamina_schema: Dictionary = stamina_roundtrip.duplicate(true)
+	fractional_stamina_schema["schema_version"] = 1.5
+	_expect(not bool(world.get("stamina").call("validate_save_dict", fractional_stamina_schema)), "stamina validator rejects fractional schema versions")
+	var string_stamina_schema: Dictionary = stamina_roundtrip.duplicate(true)
+	string_stamina_schema["schema_version"] = "1"
+	_expect(not bool(world.get("stamina").call("validate_save_dict", string_stamina_schema)), "stamina validator rejects string schema versions")
+	var quick_use_roundtrip: Dictionary = JSON.parse_string(JSON.stringify(world.get("quick_use").call("to_save_dict")))
+	_expect(bool(world.get("quick_use").call("validate_save_dict", quick_use_roundtrip)), "quick-use validator accepts integral schema and selected slot after JSON round-trip")
+	var fractional_quick_use_schema: Dictionary = quick_use_roundtrip.duplicate(true)
+	fractional_quick_use_schema["schema_version"] = 1.5
+	_expect(not bool(world.get("quick_use").call("validate_save_dict", fractional_quick_use_schema)), "quick-use validator rejects fractional schema versions")
+	var string_quick_use_schema: Dictionary = quick_use_roundtrip.duplicate(true)
+	string_quick_use_schema["schema_version"] = "1"
+	_expect(not bool(world.get("quick_use").call("validate_save_dict", string_quick_use_schema)), "quick-use validator rejects string schema versions")
+	var fractional_quick_use_slot: Dictionary = quick_use_roundtrip.duplicate(true)
+	fractional_quick_use_slot["selected_slot"] = 1.5
+	_expect(not bool(world.get("quick_use").call("validate_save_dict", fractional_quick_use_slot)), "quick-use validator rejects fractional selected slots")
+	var string_quick_use_slot: Dictionary = quick_use_roundtrip.duplicate(true)
+	string_quick_use_slot["selected_slot"] = "0"
+	_expect(not bool(world.get("quick_use").call("validate_save_dict", string_quick_use_slot)), "quick-use validator rejects string selected slots")
+	var fractional_schema_snapshot: Dictionary = structured_save_result.duplicate(true)
+	fractional_schema_snapshot["data"]["schema_version"] = 1.5
+	var fractional_schema_preflight: Dictionary = world.call("_prepare_structured_save_payload", fractional_schema_snapshot)
+	_expect(not bool(fractional_schema_preflight.get("ok", true)), "save preflight rejects fractional schema versions")
+	var string_schema_snapshot: Dictionary = structured_save_result.duplicate(true)
+	string_schema_snapshot["data"]["schema_version"] = "1"
+	var string_schema_preflight: Dictionary = world.call("_prepare_structured_save_payload", string_schema_snapshot)
+	_expect(not bool(string_schema_preflight.get("ok", true)), "save preflight rejects string schema versions")
+	var fractional_depth_snapshot: Dictionary = json_roundtrip_snapshot.duplicate(true)
+	fractional_depth_snapshot["data"]["mine_depth"] = 0.5
+	var fractional_depth_preflight: Dictionary = world.call("_prepare_structured_save_payload", fractional_depth_snapshot)
+	_expect(not bool(fractional_depth_preflight.get("ok", true)), "save preflight rejects fractional mine depths after JSON round-trip")
+	var string_depth_snapshot: Dictionary = json_roundtrip_snapshot.duplicate(true)
+	string_depth_snapshot["data"]["mine_depth"] = "0"
+	var string_depth_preflight: Dictionary = world.call("_prepare_structured_save_payload", string_depth_snapshot)
+	_expect(not bool(string_depth_preflight.get("ok", true)), "save preflight rejects string mine depths")
 	_expect(prepared_save_payload is Dictionary and prepared_save_payload.has("minerals") and prepared_save_payload.has("crops") and prepared_save_payload.has("world_objects"), "save preflight requires all three validated Registry payloads")
 	var original_preflight_x: float = float(structured_save_payload["player_position"][0])
 	if prepared_save_payload.has("player_position"):

@@ -816,6 +816,14 @@ func _interact_nearest_mineral(_now_unix: int = -1, selected_vein: Node3D = null
 		_world_object_action_message = "Mining rejected: inventory full or vein depleted."
 	_refresh_hud()
 	return {"ok": accepted > 0, "action": "mined" if accepted > 0 else "rejected", "item_id": item_id, "amount": accepted, "remaining": int(nearest.get("remaining_units")), "message": _world_object_action_message}
+func _is_finite_integral_save_number(value: Variant) -> bool:
+	if value is int:
+		return true
+	if not (value is float):
+		return false
+	var numeric: float = float(value)
+	return is_finite(numeric) and floorf(numeric) == numeric
+
 func _is_finite_save_vector(value: Variant) -> bool:
 	if not (value is Array) or value.size() != 3:
 		return false
@@ -843,8 +851,15 @@ func _prepare_structured_save_payload(snapshot_result: Variant) -> Dictionary:
 		return {"ok": false, "reason": "invalid_snapshot_payload", "recovery_required": true}
 	var payload: Dictionary = payload_value
 	var schema_value: Variant = payload.get("schema_version", null)
-	if not (schema_value is int) or int(schema_value) != 1:
-		return {"ok": false, "reason": "unsupported_snapshot_schema", "recovery_required": true}
+	if not _is_finite_integral_save_number(schema_value) or int(schema_value) != 1:
+		return {
+			"ok": false,
+			"reason": "unsupported_snapshot_schema",
+			"recovery_required": true,
+			"schema_value": schema_value,
+			"schema_type": type_string(typeof(schema_value)),
+			"payload_keys": payload.keys()
+		}
 	if not _is_finite_save_vector(payload.get("player_position", null)):
 		return {"ok": false, "reason": "invalid_snapshot_player_position", "recovery_required": true}
 	if not _is_finite_save_vector(payload.get("surface_return_position", null)):
@@ -858,7 +873,7 @@ func _prepare_structured_save_payload(snapshot_result: Variant) -> Dictionary:
 	if not (layer_value is String) or not ["surface", "underground"].has(str(layer_value)):
 		return {"ok": false, "reason": "invalid_location_layer", "recovery_required": true}
 	var depth_value: Variant = payload.get("mine_depth", null)
-	if not (depth_value is int) or int(depth_value) < 0 or int(depth_value) > UndergroundMineDirectorScript.MAX_LAYER_INDEX:
+	if not _is_finite_integral_save_number(depth_value) or int(depth_value) < 0 or int(depth_value) > UndergroundMineDirectorScript.MAX_LAYER_INDEX:
 		return {"ok": false, "reason": "invalid_mine_depth", "recovery_required": true}
 	if str(layer_value) == "surface" and int(depth_value) != 0:
 		return {"ok": false, "reason": "surface_snapshot_has_mine_depth", "recovery_required": true}
@@ -1025,7 +1040,7 @@ func restore_stream_state(payload: Dictionary, now_unix: int = -1) -> bool:
 	if target_underground:
 		if payload.has("mine_depth"):
 			var depth_value: Variant = payload.get("mine_depth")
-			if not (depth_value is int) or int(depth_value) < 0 or int(depth_value) > UndergroundMineDirectorScript.MAX_LAYER_INDEX:
+			if not _is_finite_integral_save_number(depth_value) or int(depth_value) < 0 or int(depth_value) > UndergroundMineDirectorScript.MAX_LAYER_INDEX:
 				return false
 			target_depth = int(depth_value)
 		else:
