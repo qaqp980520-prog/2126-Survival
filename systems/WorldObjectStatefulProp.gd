@@ -68,7 +68,7 @@ func validate_world_object_state(state: Dictionary) -> bool:
 		return false
 	var opened_value: Variant = state.get("opened", null)
 	var loot_value: Variant = state.get("loot_remaining", null)
-	if not (opened_value is bool) or not (loot_value is int):
+	if not (opened_value is bool) or not (loot_value is int or loot_value is float) or not is_finite(float(loot_value)) or floorf(float(loot_value)) != float(loot_value):
 		return false
 	if int(loot_value) < 0 or int(loot_value) > MAX_LOOT:
 		return false
