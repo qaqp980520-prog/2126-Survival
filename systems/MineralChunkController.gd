@@ -361,21 +361,48 @@ func capture_loaded_world_object_states() -> bool:
 
 ## Atomically restore registry data and apply it to all currently loaded stateful nodes.
 func restore_world_object_states(payload: Dictionary) -> bool:
-	if object_state_registry == null or not bool(object_state_registry.call("validate_save_dict", payload)):
-		return false
+	return bool(restore_world_object_states_report(payload).get("ok", false))
+
+func get_last_world_object_restore_report() -> Dictionary:
+	return _last_world_object_restore_report.duplicate(true)
+
+var _last_world_object_restore_report: Dictionary = {}
+
+func restore_world_object_states_report(payload: Dictionary) -> Dictionary:
+	_last_world_object_restore_report = {"ok": false, "phase": "preflight"}
+	if object_state_registry == null:
+		_last_world_object_restore_report = {"ok": false, "phase": "registry_unavailable"}
+		return _last_world_object_restore_report.duplicate(true)
+	var validation: Dictionary = object_state_registry.call("get_save_validation_report", payload)
+	if not bool(validation.get("ok", false)):
+		_last_world_object_restore_report = {"ok": false, "phase": "registry_validation", "reason": str(validation.get("error", "invalid_payload"))}
+		return _last_world_object_restore_report.duplicate(true)
 	var registry_snapshot: Dictionary = object_state_registry.call("to_save_dict")
 	var live_snapshot: Dictionary = _snapshot_live_world_object_states()
 	if not bool(live_snapshot.get("ok", false)):
-		return false
+		_last_world_object_restore_report = {"ok": false, "phase": "live_snapshot"}
+		return _last_world_object_restore_report.duplicate(true)
 	if not bool(object_state_registry.call("restore_save_dict", payload)):
-		return false
+		_last_world_object_restore_report = {"ok": false, "phase": "registry_commit"}
+		return _last_world_object_restore_report.duplicate(true)
 	if _apply_saved_world_object_states():
-		return true
-	object_state_registry.call("restore_save_dict", registry_snapshot)
-	_restore_live_world_object_snapshot(live_snapshot.get("states", {}))
-	return false
+		_last_world_object_restore_report = {"ok": true, "phase": "complete"}
+		return _last_world_object_restore_report.duplicate(true)
+	var registry_rolled_back: bool = bool(object_state_registry.call("restore_save_dict", registry_snapshot))
+	var live_rolled_back: bool = _restore_live_world_object_snapshot(live_snapshot.get("states", {}))
+	_last_world_object_restore_report = {
+		"ok": false,
+		"phase": "node_apply",
+		"node_report": _last_world_object_apply_report.duplicate(true),
+		"registry_rollback_complete": registry_rolled_back,
+		"live_rollback_complete": live_rolled_back
+	}
+	return _last_world_object_restore_report.duplicate(true)
+
+var _last_world_object_apply_report: Dictionary = {}
 
 func _apply_saved_world_object_states() -> bool:
+	_last_world_object_apply_report = {"ok": false, "phase": "snapshot"}
 	var live_snapshot: Dictionary = _snapshot_live_world_object_states()
 	if not bool(live_snapshot.get("ok", false)):
 		return false
@@ -383,19 +410,35 @@ func _apply_saved_world_object_states() -> bool:
 		for stable_id in _chunk_objects[chunk_id].keys():
 			var node: Node = _chunk_objects[chunk_id][stable_id] as Node
 			if not is_instance_valid(node):
+				_last_world_object_apply_report = {"ok": false, "phase": "invalid_live_node", "stable_id": str(stable_id), "chunk_id": str(chunk_id)}
 				_restore_live_world_object_snapshot(live_snapshot.get("states", {}))
 				return false
 			var record: Dictionary = object_state_registry.call("get_object_state", str(stable_id))
 			if record.is_empty():
 				var default_state: Variant = node.call("get_world_object_state")
 				if not (default_state is Dictionary) or not bool(object_state_registry.call("set_object_state", str(stable_id), str(chunk_id), default_state)):
+					_last_world_object_apply_report = {"ok": false, "phase": "default_state_seed", "stable_id": str(stable_id), "chunk_id": str(chunk_id)}
 					_restore_live_world_object_snapshot(live_snapshot.get("states", {}))
 					return false
 				continue
 			var saved_state: Variant = record.get("state", {})
-			if str(record.get("chunk_id", "")) != str(chunk_id) or not (saved_state is Dictionary) or (node.has_method("validate_world_object_state") and not bool(node.call("validate_world_object_state", saved_state))) or not bool(node.call("apply_world_object_state", saved_state)):
+			if str(record.get("chunk_id", "")) != str(chunk_id):
+				_last_world_object_apply_report = {"ok": false, "phase": "chunk_mismatch", "stable_id": str(stable_id), "expected_chunk": str(chunk_id), "saved_chunk": str(record.get("chunk_id", ""))}
 				_restore_live_world_object_snapshot(live_snapshot.get("states", {}))
 				return false
+			if not (saved_state is Dictionary):
+				_last_world_object_apply_report = {"ok": false, "phase": "invalid_saved_state", "stable_id": str(stable_id)}
+				_restore_live_world_object_snapshot(live_snapshot.get("states", {}))
+				return false
+			if node.has_method("validate_world_object_state") and not bool(node.call("validate_world_object_state", saved_state)):
+				_last_world_object_apply_report = {"ok": false, "phase": "node_validation", "stable_id": str(stable_id), "state": saved_state.duplicate(true)}
+				_restore_live_world_object_snapshot(live_snapshot.get("states", {}))
+				return false
+			if not bool(node.call("apply_world_object_state", saved_state)):
+				_last_world_object_apply_report = {"ok": false, "phase": "node_apply_rejected", "stable_id": str(stable_id), "state": saved_state.duplicate(true)}
+				_restore_live_world_object_snapshot(live_snapshot.get("states", {}))
+				return false
+	_last_world_object_apply_report = {"ok": true, "phase": "complete"}
 	return true
 
 func _snapshot_live_world_object_states() -> Dictionary:

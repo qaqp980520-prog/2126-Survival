@@ -258,8 +258,11 @@ func get_save_snapshot_result() -> Dictionary:
 		return {"ok": false, "reason": "chunk_write_locked", "recovery_required": true, "locked_chunk_ids": get_locked_chunk_ids()}
 	return {"ok": true, "recovery_required": false, "data": to_save_dict()}
 
+func get_save_validation_report(data: Dictionary) -> Dictionary:
+	return _prepare_restore(data)
+
 func validate_save_dict(data: Dictionary) -> bool:
-	return bool(_prepare_restore(data).get("ok", false))
+	return bool(get_save_validation_report(data).get("ok", false))
 
 func restore_save_dict(data: Dictionary) -> bool:
 	if not _chunk_write_locks.is_empty():
