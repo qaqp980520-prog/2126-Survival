@@ -279,6 +279,68 @@ func _run() -> void:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(backup_cleanup_path))
 	if not corrupt_archive_path.is_empty() and FileAccess.file_exists(corrupt_archive_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(corrupt_archive_path))
+
+	var interrupted_path: String = "user://tests/production_surface_world_interrupted_run669.save"
+	var interrupted_origin: Vector3 = world.player.global_position
+	var interrupted_first_save: Dictionary = world.call("save_game", interrupted_path)
+	_expect(bool(interrupted_first_save.get("ok", false)), "interrupted-write fixture creates a valid primary")
+	var interrupted_previous: String = interrupted_path + ".previous"
+	var previous_copy_error: int = DirAccess.copy_absolute(ProjectSettings.globalize_path(interrupted_path), ProjectSettings.globalize_path(interrupted_previous))
+	_expect(previous_copy_error == OK, "interrupted-write fixture stages the last known-good .previous snapshot")
+	world.player.global_position = interrupted_origin + Vector3(6.0, 0.0, 0.0)
+	var interrupted_corrupt: FileAccess = FileAccess.open(interrupted_path, FileAccess.WRITE)
+	_expect(interrupted_corrupt != null, "interrupted-write fixture opens the incomplete primary")
+	if interrupted_corrupt != null:
+		interrupted_corrupt.store_string("{ interrupted")
+		interrupted_corrupt.flush()
+		interrupted_corrupt.close()
+	var interrupted_load: Dictionary = world.call("load_game", interrupted_path)
+	_expect(bool(interrupted_load.get("ok", false)), "load_game restores a validated .previous snapshot after interrupted primary write; result=" + str(interrupted_load))
+	_expect(world.player.global_position.is_equal_approx(interrupted_origin), "interrupted-write recovery restores the last known-good player position")
+	_expect(str(interrupted_load.get("interrupted_write_recovery", {}).get("phase", "")) == "previous_primary_restored", "load result reports the interrupted-write recovery phase")
+	var interrupted_archive: String = str(interrupted_load.get("archive_path", ""))
+	_expect(not interrupted_archive.is_empty() and FileAccess.file_exists(interrupted_archive), "interrupted primary is preserved in a corrupt archive")
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var interrupted_cleanup: String = interrupted_path + suffix
+		if FileAccess.file_exists(interrupted_cleanup):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(interrupted_cleanup))
+	if not interrupted_archive.is_empty() and FileAccess.file_exists(interrupted_archive):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(interrupted_archive))
+
+	var missing_backup_path: String = "user://tests/production_surface_world_missing_primary_run669.save"
+	var missing_backup_origin: Vector3 = world.player.global_position
+	var missing_first: Dictionary = world.call("save_game", missing_backup_path)
+	world.player.global_position = missing_backup_origin + Vector3(5.0, 0.0, 0.0)
+	var missing_second: Dictionary = world.call("save_game", missing_backup_path)
+	_expect(bool(missing_first.get("ok", false)) and bool(missing_second.get("ok", false)) and FileAccess.file_exists(missing_backup_path + ".bak"), "missing-primary fixture creates a validated backup")
+	if FileAccess.file_exists(missing_backup_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(missing_backup_path))
+	var missing_load: Dictionary = world.call("load_game", missing_backup_path)
+	_expect(bool(missing_load.get("ok", false)) and bool(missing_load.get("recovered_from_backup", false)), "load_game restores a validated backup when the primary is missing; result=" + str(missing_load))
+	_expect(world.player.global_position.is_equal_approx(missing_backup_origin), "missing-primary fallback restores the previous player position")
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var missing_cleanup: String = missing_backup_path + suffix
+		if FileAccess.file_exists(missing_cleanup):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(missing_cleanup))
+
+	var no_backup_path: String = "user://tests/production_surface_world_no_backup_run669.save"
+	var no_backup_origin: Vector3 = world.player.global_position
+	var no_backup_save: Dictionary = world.call("save_game", no_backup_path)
+	var no_backup_corrupt: FileAccess = FileAccess.open(no_backup_path, FileAccess.WRITE)
+	if no_backup_corrupt != null:
+		no_backup_corrupt.store_string("{ invalid without backup")
+		no_backup_corrupt.flush()
+		no_backup_corrupt.close()
+	world.player.global_position = no_backup_origin + Vector3(7.0, 0.0, 0.0)
+	var no_backup_load: Dictionary = world.call("load_game", no_backup_path)
+	_expect(bool(no_backup_save.get("ok", false)) and not bool(no_backup_load.get("ok", false)), "corrupt primary without a valid backup is rejected")
+	_expect(world.player.global_position.is_equal_approx(no_backup_origin + Vector3(7.0, 0.0, 0.0)), "failed recovery leaves the live world unchanged")
+	_expect(FileAccess.file_exists(no_backup_path), "failed recovery preserves the unrecoverable primary for diagnosis")
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var no_backup_cleanup: String = no_backup_path + suffix
+		if FileAccess.file_exists(no_backup_cleanup):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(no_backup_cleanup))
+
 	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
 		var cleanup_path: String = disk_save_path + suffix
 		if FileAccess.file_exists(cleanup_path):
