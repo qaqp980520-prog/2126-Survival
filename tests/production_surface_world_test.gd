@@ -254,6 +254,31 @@ func _run() -> void:
 	var disk_load_result: Dictionary = world.call("load_game", disk_save_path)
 	_expect(bool(disk_load_result.get("ok", false)), "production save coordinator validates and restores a saved world envelope; result=" + str(disk_load_result))
 	_expect(int(disk_load_result.get("saved_at_unix", 0)) > 0, "production load reports the validated envelope timestamp")
+	var backup_fallback_path: String = "user://tests/production_surface_world_backup_fallback_run668.save"
+	var backup_fallback_origin: Vector3 = world.player.global_position
+	var backup_first_save: Dictionary = world.call("save_game", backup_fallback_path)
+	_expect(bool(backup_first_save.get("ok", false)), "backup fallback fixture writes its initial primary save")
+	world.player.global_position = backup_fallback_origin + Vector3(4.0, 0.0, 0.0)
+	var backup_second_save: Dictionary = world.call("save_game", backup_fallback_path)
+	_expect(bool(backup_second_save.get("ok", false)) and FileAccess.file_exists(backup_fallback_path + ".bak"), "second save preserves the previous validated primary as backup")
+	var corrupt_primary: FileAccess = FileAccess.open(backup_fallback_path, FileAccess.WRITE)
+	_expect(corrupt_primary != null, "backup fallback fixture opens the primary for corruption injection")
+	if corrupt_primary != null:
+		corrupt_primary.store_string("{ invalid json")
+		corrupt_primary.flush()
+		corrupt_primary.close()
+	var backup_fallback_load: Dictionary = world.call("load_game", backup_fallback_path)
+	_expect(bool(backup_fallback_load.get("ok", false)), "load coordinator restores a validated backup when the primary is corrupt; result=" + str(backup_fallback_load))
+	_expect(bool(backup_fallback_load.get("recovered_from_backup", false)), "load result identifies successful backup recovery")
+	_expect(world.player.global_position.is_equal_approx(backup_fallback_origin), "backup fallback restores the previous primary's player position")
+	var corrupt_archive_path: String = str(backup_fallback_load.get("archive_path", ""))
+	_expect(not corrupt_archive_path.is_empty() and FileAccess.file_exists(corrupt_archive_path), "backup fallback preserves the corrupt primary in an archive")
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var backup_cleanup_path: String = backup_fallback_path + suffix
+		if FileAccess.file_exists(backup_cleanup_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(backup_cleanup_path))
+	if not corrupt_archive_path.is_empty() and FileAccess.file_exists(corrupt_archive_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(corrupt_archive_path))
 	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
 		var cleanup_path: String = disk_save_path + suffix
 		if FileAccess.file_exists(cleanup_path):
