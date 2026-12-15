@@ -104,6 +104,20 @@ func _run() -> void:
 	var string_stamina_schema: Dictionary = stamina_roundtrip.duplicate(true)
 	string_stamina_schema["schema_version"] = "1"
 	_expect(not bool(world.get("stamina").call("validate_save_dict", string_stamina_schema)), "stamina validator rejects string schema versions")
+	var quick_use_roundtrip: Dictionary = JSON.parse_string(JSON.stringify(world.get("quick_use").call("to_save_dict")))
+	_expect(bool(world.get("quick_use").call("validate_save_dict", quick_use_roundtrip)), "quick-use validator accepts integral schema and selected slot after JSON round-trip")
+	var fractional_quick_use_schema: Dictionary = quick_use_roundtrip.duplicate(true)
+	fractional_quick_use_schema["schema_version"] = 1.5
+	_expect(not bool(world.get("quick_use").call("validate_save_dict", fractional_quick_use_schema)), "quick-use validator rejects fractional schema versions")
+	var string_quick_use_schema: Dictionary = quick_use_roundtrip.duplicate(true)
+	string_quick_use_schema["schema_version"] = "1"
+	_expect(not bool(world.get("quick_use").call("validate_save_dict", string_quick_use_schema)), "quick-use validator rejects string schema versions")
+	var fractional_quick_use_slot: Dictionary = quick_use_roundtrip.duplicate(true)
+	fractional_quick_use_slot["selected_slot"] = 1.5
+	_expect(not bool(world.get("quick_use").call("validate_save_dict", fractional_quick_use_slot)), "quick-use validator rejects fractional selected slots")
+	var string_quick_use_slot: Dictionary = quick_use_roundtrip.duplicate(true)
+	string_quick_use_slot["selected_slot"] = "0"
+	_expect(not bool(world.get("quick_use").call("validate_save_dict", string_quick_use_slot)), "quick-use validator rejects string selected slots")
 	var fractional_schema_snapshot: Dictionary = structured_save_result.duplicate(true)
 	fractional_schema_snapshot["data"]["schema_version"] = 1.5
 	var fractional_schema_preflight: Dictionary = world.call("_prepare_structured_save_payload", fractional_schema_snapshot)
