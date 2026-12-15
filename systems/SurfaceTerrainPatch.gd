@@ -44,13 +44,21 @@ func validate_world_object_state(state: Dictionary) -> bool:
 	var height_value: Variant = state.get("height_level",null)
 	var surface_value: Variant = state.get("surface_type",null)
 	var revision_value: Variant = state.get("revision",null)
-	if not (height_value is int) or not (surface_value is String) or not (revision_value is int):
+	if not _is_finite_integral_number(height_value) or not (surface_value is String) or not _is_finite_integral_number(revision_value):
 		return false
 	if int(height_value) < 0 or int(height_value) > MAX_HEIGHT_LEVEL:
 		return false
 	if not SURFACE_TYPES.has(str(surface_value)):
 		return false
 	return int(revision_value) >= 0 and int(revision_value) <= MAX_REVISION
+
+static func _is_finite_integral_number(value: Variant) -> bool:
+	if value is int:
+		return true
+	if not (value is float):
+		return false
+	var numeric_value: float = float(value)
+	return not is_nan(numeric_value) and not is_inf(numeric_value) and floorf(numeric_value) == numeric_value
 
 func apply_world_object_state(state: Dictionary) -> bool:
 	if not validate_world_object_state(state):
