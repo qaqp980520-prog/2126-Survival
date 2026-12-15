@@ -25,8 +25,13 @@ static func load_world(world: Node, path: String = DEFAULT_SAVE_PATH) -> Diction
 	if not path.begins_with("user://"):
 		return {"ok": false, "phase": "coordinator_preflight", "reason": "unsupported_save_path"}
 	var validator: Callable = Callable(world, "_validate_saved_payload_for_store")
+	var interrupted_write_recovery: Dictionary = SaveStore.recover_interrupted_write(path, validator)
+	if not bool(interrupted_write_recovery.get("ok", false)):
+		return {"ok": false, "phase": "interrupted_write_recovery", "reason": str(interrupted_write_recovery.get("reason", "interrupted_write_recovery_failed")), "recovery_required": bool(interrupted_write_recovery.get("recovery_required", true)), "interrupted_write_recovery": interrupted_write_recovery}
 	var report: Dictionary = SaveStore.read_valid_file(path, validator)
 	var backup_recovery: Dictionary = {}
+	if str(interrupted_write_recovery.get("phase", "")) == "backup_recovered":
+		backup_recovery = interrupted_write_recovery.get("backup_recovery", {})
 	if not bool(report.get("ok", false)):
 		var read_reason: String = str(report.get("reason", "save_read_failed"))
 		if not _is_recoverable_primary_read_failure(read_reason):
@@ -43,11 +48,13 @@ static func load_world(world: Node, path: String = DEFAULT_SAVE_PATH) -> Diction
 	if not bool(world.call("restore_stream_state", payload_value, int(Time.get_unix_time_from_system()))):
 		var restore_report: Dictionary = world.call("get_last_restore_report") if world.has_method("get_last_restore_report") else {}
 		return {"ok": false, "phase": "restore", "reason": "world_restore_rejected", "restore_report": restore_report, "recovery_required": true}
-	var success_report: Dictionary = {"ok": true, "phase": "complete", "saved_at_unix": int(report.get("saved_at_unix", 0)), "path": path}
+	var success_report: Dictionary = {"ok": true, "phase": "complete", "saved_at_unix": int(report.get("saved_at_unix", 0)), "path": path, "interrupted_write_recovery": interrupted_write_recovery}
 	if bool(backup_recovery.get("ok", false)):
 		success_report["recovered_from_backup"] = true
 		success_report["backup_recovery"] = backup_recovery
 		success_report["archive_path"] = str(backup_recovery.get("archive_path", ""))
+	elif not str(interrupted_write_recovery.get("archive_path", "")).is_empty():
+		success_report["archive_path"] = str(interrupted_write_recovery.get("archive_path", ""))
 	return success_report
 
 static func _is_recoverable_primary_read_failure(reason: String) -> bool:
