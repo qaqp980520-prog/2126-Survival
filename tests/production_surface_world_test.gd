@@ -87,6 +87,23 @@ func _run() -> void:
 		var string_height_state: Dictionary = terrain_json_state.duplicate(true)
 		string_height_state["height_level"] = "0"
 		_expect(not bool(terrain_patch.call("validate_world_object_state", string_height_state)), "terrain patch rejects string height levels")
+	var underground_origin: Node3D = world.chunk_controller.get_chunk_root("underground/mine_0_0")
+	var lift_anchor: Node = underground_origin.get_node_or_null("MineLiftAnchor") if underground_origin != null else null
+	_expect(lift_anchor != null, "origin underground chunk exposes its persistent mine lift anchor")
+	if lift_anchor != null:
+		var lift_json_state: Dictionary = JSON.parse_string(JSON.stringify(lift_anchor.call("get_world_object_state")))
+		_expect(lift_json_state.get("layer_index") is float, "mine lift layer becomes a float Variant after JSON round-trip")
+		_expect(bool(lift_anchor.call("validate_world_object_state", lift_json_state)), "mine lift validator accepts its authored layer after JSON round-trip")
+		_expect(bool(lift_anchor.call("apply_world_object_state", lift_json_state)), "mine lift applies its validated JSON-round-tripped state")
+		var fractional_lift_state: Dictionary = lift_json_state.duplicate(true)
+		fractional_lift_state["layer_index"] = 0.5
+		_expect(not bool(lift_anchor.call("validate_world_object_state", fractional_lift_state)), "mine lift rejects fractional layer indices")
+		var string_lift_state: Dictionary = lift_json_state.duplicate(true)
+		string_lift_state["layer_index"] = "0"
+		_expect(not bool(lift_anchor.call("validate_world_object_state", string_lift_state)), "mine lift rejects string layer indices")
+		var mismatched_lift_state: Dictionary = lift_json_state.duplicate(true)
+		mismatched_lift_state["layer_index"] = 1.0
+		_expect(not bool(lift_anchor.call("validate_world_object_state", mismatched_lift_state)), "mine lift rejects a valid integer for a different authored layer")
 	_expect(origin.get_node_or_null("Ground") != null, "shared factory creates a collidable ground body")
 	_expect(origin.get_node_or_null("Ore_0_0") != null, "shared factory creates the mineral node")
 	_expect(origin.get_node_or_null("CropPlot_0") != null and origin.get_node_or_null("CropPlot_1") != null, "shared factory creates both crop plots")
