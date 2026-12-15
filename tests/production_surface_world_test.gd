@@ -63,7 +63,8 @@ func _run() -> void:
 	_expect(crate != null, "origin chunk creates a salvage crate")
 	if crate == null:
 		_finish(1)
-		return	var json_crate_state: Dictionary = JSON.parse_string(JSON.stringify(crate.call("get_world_object_state")))
+		return
+	var json_crate_state: Dictionary = JSON.parse_string(JSON.stringify(crate.call("get_world_object_state")))
 	_expect(bool(crate.call("validate_world_object_state", json_crate_state)), "world-object validator accepts integral loot count after JSON round-trip")
 	var fractional_crate_state: Dictionary = json_crate_state.duplicate(true)
 	fractional_crate_state["loot_remaining"] = 1.5
