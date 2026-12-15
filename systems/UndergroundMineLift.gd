@@ -22,7 +22,20 @@ func validate_world_object_state(state: Dictionary) -> bool:
 	if state.size() != 1 or not state.has("layer_index"):
 		return false
 	var raw_layer: Variant = state.get("layer_index", null)
-	return raw_layer is int and int(raw_layer) >= 0 and int(raw_layer) <= MAX_LAYER_INDEX and int(raw_layer) == layer_index
+	if not _is_finite_integral_number(raw_layer):
+		return false
+	var numeric_layer: float = float(raw_layer)
+	if numeric_layer < 0.0 or numeric_layer > float(MAX_LAYER_INDEX):
+		return false
+	return int(numeric_layer) == layer_index
+
+static func _is_finite_integral_number(value: Variant) -> bool:
+	if value is int:
+		return true
+	if not (value is float):
+		return false
+	var numeric_value: float = float(value)
+	return not is_nan(numeric_value) and not is_inf(numeric_value) and floorf(numeric_value) == numeric_value
 
 func apply_world_object_state(state: Dictionary) -> bool:
 	if not validate_world_object_state(state):
