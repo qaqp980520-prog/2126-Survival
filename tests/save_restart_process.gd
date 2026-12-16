@@ -56,6 +56,14 @@ func _run() -> void:
 			await process_frame
 			quit(7)
 			return
+		var origin_crate_id: String = "surface/chunk_0_0/object/Chunk_0_0/SalvageCrate"
+		var origin_crate_record: Dictionary = world.object_state_registry.call("get_object_state", origin_crate_id)
+		if origin_crate_record.is_empty() or str(origin_crate_record.get("chunk_id", "")) != "surface/chunk_0_0" or not (origin_crate_record.get("state", {}) is Dictionary):
+			push_error("Reader process did not restore the persisted origin salvage-crate record: " + str(origin_crate_record))
+			world.queue_free()
+			await process_frame
+			quit(9)
+			return
 		var restored_object_count: int = int(status.get("saved_world_object_count", -1))
 		# Restoring the distant saved position streams a new 3x3 surface window.
 		# The live registry therefore includes newly generated objects as well as
