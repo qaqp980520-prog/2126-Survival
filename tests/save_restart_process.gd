@@ -56,13 +56,18 @@ func _run() -> void:
 			await process_frame
 			quit(7)
 			return
-		if int(status.get("saved_world_object_count", -1)) != 80:
-			push_error("Reader process restored an unexpected world-object count: " + str(status))
+		var restored_object_count: int = int(status.get("saved_world_object_count", -1))
+		# Restoring the distant saved position streams a new 3x3 surface window.
+		# The live registry therefore includes newly generated objects as well as
+		# the persisted records; it must not be constrained to the writer's 80
+		# objects from its original window.
+		if restored_object_count < 80:
+			push_error("Reader process restored fewer than the 80 persisted world objects: " + str(status))
 			world.queue_free()
 			await process_frame
 			quit(8)
 			return
-		print("SAVE_RESTART_READER_OK: player position and 80 world objects restored")
+		print("SAVE_RESTART_READER_OK: player position and at least 80 world objects restored; live count=" + str(restored_object_count))
 	world.queue_free()
 	await process_frame
 	quit(0)
