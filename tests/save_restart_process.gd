@@ -1,0 +1,68 @@
+extends SceneTree
+
+const WorldScene = preload("res://world/SurfaceWorld.tscn")
+const EXPECTED_PLAYER_POSITION: Vector3 = Vector3(137.25, 4.5, -82.75)
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	if args.size() != 2:
+		push_error("Expected mode and save path arguments.")
+		quit(2)
+		return
+	var mode: String = args[0]
+	var save_path: String = args[1]
+	if mode != "writer" and mode != "reader":
+		push_error("Unknown restart test mode: " + mode)
+		quit(2)
+		return
+	var world: Node3D = WorldScene.instantiate() as Node3D
+	if world == null:
+		push_error("Could not instantiate SurfaceWorld.")
+		quit(3)
+		return
+	root.add_child(world)
+	await process_frame
+	if not bool(world.call("initialize_world_session")):
+		push_error("SurfaceWorld initialization failed in " + mode + " process.")
+		world.queue_free()
+		await process_frame
+		quit(4)
+		return
+	if mode == "writer":
+		world.player.global_position = EXPECTED_PLAYER_POSITION
+		var save_result: Dictionary = world.call("save_game", save_path)
+		if not bool(save_result.get("ok", false)) or not FileAccess.file_exists(save_path):
+			push_error("Writer process failed to create the primary save: " + str(save_result))
+			world.queue_free()
+			await process_frame
+			quit(5)
+			return
+		print("SAVE_RESTART_WRITER_OK: " + save_path)
+	else:
+		var load_result: Dictionary = world.call("load_game", save_path)
+		if not bool(load_result.get("ok", false)):
+			push_error("Reader process failed to load the writer save: " + str(load_result))
+			world.queue_free()
+			await process_frame
+			quit(6)
+			return
+		var status: Dictionary = world.call("get_world_session_status")
+		if not world.player.global_position.is_equal_approx(EXPECTED_PLAYER_POSITION):
+			push_error("Reader process restored an unexpected player position: " + str(world.player.global_position))
+			world.queue_free()
+			await process_frame
+			quit(7)
+			return
+		if int(status.get("saved_world_object_count", -1)) != 80:
+			push_error("Reader process restored an unexpected world-object count: " + str(status))
+			world.queue_free()
+			await process_frame
+			quit(8)
+			return
+		print("SAVE_RESTART_READER_OK: player position and 80 world objects restored")
+	world.queue_free()
+	await process_frame
+	quit(0)
