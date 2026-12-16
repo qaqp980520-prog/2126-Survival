@@ -400,6 +400,43 @@ func _run() -> void:
 	_expect(directions.has("forward"), "touch button activates virtual forward input")
 	buttons["forward"].emit_signal("button_up")
 	_expect(not directions.has("forward"), "touch release clears virtual input")
+	var invalid_sidecars_path: String = "user://tests/production_surface_world_invalid_sidecars_run670.save"
+	var invalid_sidecars_save: Dictionary = world.call("save_game", invalid_sidecars_path)
+	var invalid_sidecars_previous: String = invalid_sidecars_path + ".previous"
+	var invalid_sidecars_backup: String = invalid_sidecars_path + ".bak"
+	var invalid_sidecars_copy_previous: int = DirAccess.copy_absolute(ProjectSettings.globalize_path(invalid_sidecars_path), ProjectSettings.globalize_path(invalid_sidecars_previous))
+	var invalid_sidecars_copy_backup: int = DirAccess.copy_absolute(ProjectSettings.globalize_path(invalid_sidecars_path), ProjectSettings.globalize_path(invalid_sidecars_backup))
+	_expect(bool(invalid_sidecars_save.get("ok", false)) and invalid_sidecars_copy_previous == OK and invalid_sidecars_copy_backup == OK, "invalid-sidecar fixture creates primary, previous and backup copies")
+	for invalid_sidecar in [invalid_sidecars_path, invalid_sidecars_previous, invalid_sidecars_backup]:
+		var invalid_sidecar_file: FileAccess = FileAccess.open(invalid_sidecar, FileAccess.WRITE)
+		_expect(invalid_sidecar_file != null, "invalid-sidecar fixture opens " + invalid_sidecar.get_file())
+		if invalid_sidecar_file != null:
+			invalid_sidecar_file.store_string("{ invalid sidecar")
+			invalid_sidecar_file.flush()
+			invalid_sidecar_file.close()
+	var invalid_sidecars_live_position: Vector3 = world.player.global_position + Vector3(9.0, 0.0, 0.0)
+	world.player.global_position = invalid_sidecars_live_position
+	var invalid_sidecars_load: Dictionary = world.call("load_game", invalid_sidecars_path)
+	_expect(not bool(invalid_sidecars_load.get("ok", true)), "load rejects when primary, .previous and .bak are all invalid")
+	_expect(world.player.global_position.is_equal_approx(invalid_sidecars_live_position), "invalid sidecars leave the live world unchanged")
+	_expect(FileAccess.file_exists(invalid_sidecars_path) and FileAccess.file_exists(invalid_sidecars_previous) and FileAccess.file_exists(invalid_sidecars_backup), "invalid primary and both recovery sidecars remain available for diagnosis")
+	for invalid_sidecar in [invalid_sidecars_path, invalid_sidecars_previous, invalid_sidecars_backup]:
+		if FileAccess.file_exists(invalid_sidecar):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(invalid_sidecar))
+
+	var restart_path: String = "user://tests/production_surface_world_fresh_process_run670.save"
+	var project_root: String = ProjectSettings.globalize_path("res://")
+	var executable: String = OS.get_executable_path()
+	var writer_output: Array = []
+	var writer_exit: int = OS.execute(executable, ["--headless", "--path", project_root, "--script", "res://tests/save_restart_process.gd", "--", "writer", restart_path], writer_output, true)
+	_expect(writer_exit == 0 and str(writer_output).contains("SAVE_RESTART_WRITER_OK"), "separate writer process creates a persistent world save; exit=" + str(writer_exit) + " output=" + str(writer_output))
+	var reader_output: Array = []
+	var reader_exit: int = OS.execute(executable, ["--headless", "--path", project_root, "--script", "res://tests/save_restart_process.gd", "--", "reader", restart_path], reader_output, true)
+	_expect(reader_exit == 0 and str(reader_output).contains("SAVE_RESTART_READER_OK"), "separate reader process restores the saved player and 80 world objects; exit=" + str(reader_exit) + " output=" + str(reader_output))
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var restart_cleanup_path: String = restart_path + suffix
+		if FileAccess.file_exists(restart_cleanup_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(restart_cleanup_path))
 	_finish(0 if failures.is_empty() else 1)
 
 func _inventory_count(item_id: String) -> int:
