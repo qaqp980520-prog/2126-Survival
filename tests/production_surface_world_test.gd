@@ -424,6 +424,51 @@ func _run() -> void:
 		if FileAccess.file_exists(invalid_sidecar):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(invalid_sidecar))
 
+	# Deterministic on-disk snapshots of each durable write boundary. These model
+	# process interruption states; they do not claim to simulate hardware power loss.
+	var boundary_path: String = "user://tests/production_surface_world_write_boundary_run673.save"
+	var boundary_origin: Vector3 = world.player.global_position
+	var boundary_old_position: Vector3 = boundary_origin + Vector3(1.0, 0.0, 0.0)
+	var boundary_new_position: Vector3 = boundary_origin + Vector3(2.0, 0.0, 0.0)
+	world.player.global_position = boundary_old_position
+	var boundary_old_save: Dictionary = world.call("save_game", boundary_path)
+	var boundary_old_text: String = FileAccess.get_file_as_string(boundary_path)
+	world.player.global_position = boundary_new_position
+	var boundary_new_save: Dictionary = world.call("save_game", boundary_path)
+	var boundary_new_text: String = FileAccess.get_file_as_string(boundary_path)
+	_expect(bool(boundary_old_save.get("ok", false)) and bool(boundary_new_save.get("ok", false)) and not boundary_old_text.is_empty() and not boundary_new_text.is_empty() and boundary_old_text != boundary_new_text, "write-boundary fixture creates two distinct validated generations")
+
+	# Boundary A: new .tmp exists, while the old primary is still authoritative.
+	_expect(_write_text_fixture(boundary_path, boundary_old_text), "write-boundary A restores the old primary snapshot")
+	_expect(_write_text_fixture(boundary_path + ".tmp", boundary_new_text), "write-boundary A leaves a complete unpromoted temp snapshot")
+	world.player.global_position = boundary_origin + Vector3(3.0, 0.0, 0.0)
+	var boundary_a_load: Dictionary = world.call("load_game", boundary_path)
+	_expect(bool(boundary_a_load.get("ok", false)) and world.player.global_position.is_equal_approx(boundary_old_position), "boundary A keeps the old primary when only a new temp exists")
+	_expect(FileAccess.file_exists(boundary_path + ".tmp"), "boundary A leaves unpromoted temp available for later writer cleanup")
+
+	# Boundary B: old primary has moved to .previous; new temp is not promoted.
+	_expect(_write_text_fixture(boundary_path, boundary_old_text), "write-boundary B prepares the last known-good primary")
+	_expect(_write_text_fixture(boundary_path + ".previous", boundary_old_text), "write-boundary B stages the last known-good .previous file")
+	_expect(_write_text_fixture(boundary_path + ".tmp", boundary_new_text), "write-boundary B leaves the new temp unpromoted")
+	if FileAccess.file_exists(boundary_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(boundary_path))
+	world.player.global_position = boundary_origin + Vector3(4.0, 0.0, 0.0)
+	var boundary_b_load: Dictionary = world.call("load_game", boundary_path)
+	_expect(bool(boundary_b_load.get("ok", false)) and world.player.global_position.is_equal_approx(boundary_old_position), "boundary B restores the staged previous primary")
+	_expect(str(boundary_b_load.get("interrupted_write_recovery", {}).get("phase", "")) == "previous_primary_restored", "boundary B reports previous-primary recovery")
+
+	# Boundary C: new primary was promoted, but the old primary remains staged.
+	_expect(_write_text_fixture(boundary_path, boundary_new_text), "write-boundary C promotes the new primary snapshot")
+	_expect(_write_text_fixture(boundary_path + ".previous", boundary_old_text), "write-boundary C leaves the old generation staged")
+	world.player.global_position = boundary_origin + Vector3(5.0, 0.0, 0.0)
+	var boundary_c_load: Dictionary = world.call("load_game", boundary_path)
+	_expect(bool(boundary_c_load.get("ok", false)) and world.player.global_position.is_equal_approx(boundary_new_position), "boundary C keeps the already-promoted new primary")
+	_expect(not FileAccess.file_exists(boundary_path + ".previous"), "boundary C removes the redundant valid previous snapshot")
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var boundary_cleanup_path: String = boundary_path + suffix
+		if FileAccess.file_exists(boundary_cleanup_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(boundary_cleanup_path))
+
 	var restart_path: String = "user://tests/production_surface_world_fresh_process_run670.save"
 	var project_root: String = ProjectSettings.globalize_path("res://")
 	var executable: String = OS.get_executable_path()
@@ -443,6 +488,16 @@ func _inventory_count(item_id: String) -> int:
 	var payload: Dictionary = world.inventory_bridge.call("serialize_inventory")
 	var counts: Dictionary = payload.get("inventory", {})
 	return int(counts.get(item_id, 0))
+
+func _write_text_fixture(path: String, value: String) -> bool:
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(value)
+	file.flush()
+	var write_error: int = file.get_error()
+	file.close()
+	return write_error == OK
 
 func _expect(condition: bool, message: String) -> void:
 	if condition:
