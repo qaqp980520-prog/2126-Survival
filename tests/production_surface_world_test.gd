@@ -457,6 +457,12 @@ func _run() -> void:
 	_expect(bool(boundary_b_load.get("ok", false)) and world.player.global_position.is_equal_approx(boundary_old_position), "boundary B restores the staged previous primary")
 	_expect(str(boundary_b_load.get("interrupted_write_recovery", {}).get("phase", "")) == "previous_primary_restored", "boundary B reports previous-primary recovery")
 	_expect(FileAccess.file_exists(boundary_path + ".tmp"), "boundary B preserves the truncated temp for diagnosis while restoring the valid previous primary")
+	var boundary_b_resave: Dictionary = world.call("save_game", boundary_path)
+	_expect(bool(boundary_b_resave.get("ok", false)), "a subsequent production save succeeds with the diagnostic truncated temp present")
+	_expect(FileAccess.file_exists(boundary_path) and not FileAccess.file_exists(boundary_path + ".tmp"), "successful save replaces the stale truncated temp with a verified primary and removes the temp path")
+	var boundary_b_reload: Dictionary = world.call("load_game", boundary_path)
+	_expect(bool(boundary_b_reload.get("ok", false)) and world.player.global_position.is_equal_approx(boundary_old_position), "the primary written after truncated-temp recovery remains loadable with the restored player state")
+
 
 	# Boundary C: new primary was promoted, but the old primary remains staged.
 	_expect(_write_text_fixture(boundary_path, boundary_new_text), "write-boundary C promotes the new primary snapshot")
