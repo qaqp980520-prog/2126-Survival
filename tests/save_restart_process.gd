@@ -1,6 +1,7 @@
 extends SceneTree
 
 const WorldScene = preload("res://world/SurfaceWorld.tscn")
+const SaveStoreScript = preload("res://systems/SurfaceWorldSaveStore.gd")
 const EXPECTED_PLAYER_POSITION: Vector3 = Vector3(137.25, 4.5, -82.75)
 const ORIGIN_CHUNK_ID: String = "surface/chunk_0_0"
 const ORIGIN_CRATE_ID: String = "surface/chunk_0_0/object/Chunk_0_0/SalvageCrate"
@@ -15,14 +16,22 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if args.size() != 2:
+	if args.size() < 2:
 		push_error("Expected mode and save path arguments.")
 		quit(2)
 		return
 	var mode: String = args[0]
 	var save_path: String = args[1]
-	if mode != "writer" and mode != "reader":
-		push_error("Unknown restart test mode: " + mode)
+	if mode in ["store_baseline", "store_interrupted_writer", "store_recovery_reader"]:
+		var expected_args: int = 3 if mode == "store_interrupted_writer" else 2
+		if args.size() != expected_args:
+			push_error("Invalid arguments for SaveStore interruption mode.")
+			quit(2)
+			return
+		_run_store_interruption_mode(mode, args)
+		return
+	if args.size() != 2 or (mode != "writer" and mode != "reader"):
+		push_error("Unknown restart test mode or invalid arguments: " + mode)
 		quit(2)
 		return
 	var world: Node3D = WorldScene.instantiate() as Node3D
@@ -174,3 +183,58 @@ func _run() -> void:
 	world.queue_free()
 	await process_frame
 	quit(0)
+
+
+func _validate_store_interruption_payload(payload: Dictionary) -> bool:
+	var generation: Variant = payload.get("generation", null)
+	var integral_generation: bool = generation is int or (generation is float and is_equal_approx(float(generation), roundf(float(generation))))
+	return str(payload.get("kind", "")) == "save_store_interruption_fixture" and integral_generation and int(generation) > 0
+
+func _run_store_interruption_mode(mode: String, args: PackedStringArray) -> void:
+	var save_path: String = args[1]
+	var validator := Callable(self, "_validate_store_interruption_payload")
+	if mode == "store_baseline":
+		var baseline_envelope: Dictionary = SaveStoreScript.build_envelope({"kind": "save_store_interruption_fixture", "generation": 1}, int(Time.get_unix_time_from_system()))
+		var baseline_result: Dictionary = SaveStoreScript.write_atomic(save_path, SaveStoreScript.encode_envelope(baseline_envelope), validator)
+		if not bool(baseline_result.get("ok", false)):
+			push_error("Could not create the valid baseline SaveStore generation: " + str(baseline_result))
+			quit(30)
+			return
+		print("SAVE_STORE_BASELINE_OK: generation=1")
+		quit(0)
+		return
+	if mode == "store_interrupted_writer":
+		var marker_path: String = args[2]
+		var next_envelope: Dictionary = SaveStoreScript.build_envelope({"kind": "save_store_interruption_fixture", "generation": 2}, int(Time.get_unix_time_from_system()))
+		var pause_before_primary_promotion := func(source_path: String, destination_path: String) -> int:
+			var expected_source: String = ProjectSettings.globalize_path(save_path + ".tmp")
+			var expected_destination: String = ProjectSettings.globalize_path(save_path)
+			if source_path == expected_source and destination_path == expected_destination:
+				var marker_file := FileAccess.open(marker_path, FileAccess.WRITE)
+				if marker_file == null:
+					return FileAccess.get_open_error()
+				marker_file.store_string("PRIMARY_STAGED_BEFORE_PROMOTION")
+				marker_file.flush()
+				marker_file.close()
+				# Parent terminates this child only after the marker is fully closed.
+				while true:
+					OS.delay_msec(10)
+			return DirAccess.rename_absolute(source_path, destination_path)
+		var interrupted_result: Dictionary = SaveStoreScript.write_atomic(save_path, SaveStoreScript.encode_envelope(next_envelope), validator, pause_before_primary_promotion)
+		push_error("Interrupted writer unexpectedly returned instead of pausing at primary promotion: " + str(interrupted_result))
+		quit(31)
+		return
+	if mode == "store_recovery_reader":
+		var recovery: Dictionary = SaveStoreScript.recover_interrupted_write(save_path, validator)
+		if not bool(recovery.get("ok", false)) or str(recovery.get("phase", "")) != "previous_primary_restored":
+			push_error("Fresh recovery process did not restore the staged previous primary: " + str(recovery))
+			quit(32)
+			return
+		var restored: Dictionary = SaveStoreScript.read_valid_file(save_path, validator)
+		var payload: Dictionary = restored.get("payload", {}) if bool(restored.get("ok", false)) else {}
+		if not bool(restored.get("ok", false)) or int(payload.get("generation", -1)) != 1:
+			push_error("Fresh recovery process did not preserve the last known-good generation: " + str(restored))
+			quit(33)
+			return
+		print("SAVE_STORE_RECOVERY_READER_OK: previous_primary_restored generation=1")
+		quit(0)
