@@ -449,13 +449,14 @@ func _run() -> void:
 	# Boundary B: old primary has moved to .previous; new temp is not promoted.
 	_expect(_write_text_fixture(boundary_path, boundary_old_text), "write-boundary B prepares the last known-good primary")
 	_expect(_write_text_fixture(boundary_path + ".previous", boundary_old_text), "write-boundary B stages the last known-good .previous file")
-	_expect(_write_text_fixture(boundary_path + ".tmp", boundary_new_text), "write-boundary B leaves the new temp unpromoted")
+	_expect(_write_text_fixture(boundary_path + ".tmp", "{ \"format_id\": \"2126.surface_world\", \"payload\": "), "write-boundary B leaves a truncated, invalid temp snapshot")
 	if FileAccess.file_exists(boundary_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(boundary_path))
 	world.player.global_position = boundary_origin + Vector3(4.0, 0.0, 0.0)
 	var boundary_b_load: Dictionary = world.call("load_game", boundary_path)
 	_expect(bool(boundary_b_load.get("ok", false)) and world.player.global_position.is_equal_approx(boundary_old_position), "boundary B restores the staged previous primary")
 	_expect(str(boundary_b_load.get("interrupted_write_recovery", {}).get("phase", "")) == "previous_primary_restored", "boundary B reports previous-primary recovery")
+	_expect(FileAccess.file_exists(boundary_path + ".tmp"), "boundary B preserves the truncated temp for diagnosis while restoring the valid previous primary")
 
 	# Boundary C: new primary was promoted, but the old primary remains staged.
 	_expect(_write_text_fixture(boundary_path, boundary_new_text), "write-boundary C promotes the new primary snapshot")
