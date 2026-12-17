@@ -462,6 +462,17 @@ func _run() -> void:
 	_expect(FileAccess.file_exists(boundary_path) and not FileAccess.file_exists(boundary_path + ".tmp"), "successful save replaces the stale truncated temp with a verified primary and removes the temp path")
 	var boundary_b_reload: Dictionary = world.call("load_game", boundary_path)
 	_expect(bool(boundary_b_reload.get("ok", false)) and world.player.global_position.is_equal_approx(boundary_old_position), "the primary written after truncated-temp recovery remains loadable with the restored player state")
+	_expect(FileAccess.file_exists(boundary_path + ".bak"), "follow-up save preserves the recovered primary as a backup")
+	var boundary_b_corrupt_primary: FileAccess = FileAccess.open(boundary_path, FileAccess.WRITE)
+	_expect(boundary_b_corrupt_primary != null, "follow-up backup regression opens the new primary for corruption injection")
+	if boundary_b_corrupt_primary != null:
+		boundary_b_corrupt_primary.store_string("{ invalid follow-up primary")
+		boundary_b_corrupt_primary.flush()
+		boundary_b_corrupt_primary.close()
+	var boundary_b_backup_live_position: Vector3 = boundary_old_position + Vector3(8.0, 0.0, 0.0)
+	world.player.global_position = boundary_b_backup_live_position
+	var boundary_b_backup_load: Dictionary = world.call("load_game", boundary_path)
+	_expect(bool(boundary_b_backup_load.get("ok", false)) and world.player.global_position.is_equal_approx(boundary_old_position), "backup created by the follow-up save restores the recovered player state after primary corruption")
 
 
 	# Boundary C: new primary was promoted, but the old primary remains staged.
