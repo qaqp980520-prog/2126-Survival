@@ -478,6 +478,59 @@ func _run() -> void:
 	var reader_output: Array = []
 	var reader_exit: int = OS.execute(executable, ["--headless", "--path", project_root, "--script", "res://tests/save_restart_process.gd", "--", "reader", restart_path], reader_output, true)
 	_expect(reader_exit == 0 and str(reader_output).contains("SAVE_RESTART_READER_OK"), "separate reader process restores the saved player and 80 world objects; exit=" + str(reader_exit) + " output=" + str(reader_output))
+
+	# Exercise the real SaveStore replacement sequence with a deterministic child-process stop.
+	# The child pauses inside the injected rename callback after primary -> .previous,
+	# but before .tmp -> primary. The parent kills it only after the closed marker appears.
+	var interruption_path: String = "user://tests/production_surface_world_forced_interruption_run681.save"
+	var interruption_marker: String = "user://tests/production_surface_world_forced_interruption_run681.marker"
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var stale_interruption_path: String = interruption_path + suffix
+		if FileAccess.file_exists(stale_interruption_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(stale_interruption_path))
+	if FileAccess.file_exists(interruption_marker):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(interruption_marker))
+	var baseline_output: Array = []
+	var baseline_exit: int = OS.execute(executable, ["--headless", "--path", project_root, "--script", "res://tests/save_restart_process.gd", "--", "store_baseline", interruption_path], baseline_output, true)
+	_expect(baseline_exit == 0 and str(baseline_output).contains("SAVE_STORE_BASELINE_OK"), "SaveStore interruption fixture creates a valid generation-1 primary in a separate process")
+	var interruption_pid: int = -1
+	if baseline_exit == 0:
+		interruption_pid = OS.create_process(executable, ["--headless", "--path", project_root, "--script", "res://tests/save_restart_process.gd", "--", "store_interrupted_writer", interruption_path, interruption_marker])
+	_expect(interruption_pid > 0, "SaveStore interrupted writer child process starts")
+	var interruption_marker_found: bool = false
+	if interruption_pid > 0:
+		for attempt in range(500):
+			if FileAccess.file_exists(interruption_marker):
+				interruption_marker_found = true
+				break
+			if not OS.is_process_running(interruption_pid):
+				break
+			await create_timer(0.01).timeout
+	_expect(interruption_marker_found, "child reaches the exact primary-staged-before-promotion boundary")
+	var interruption_kill_ok: bool = false
+	if interruption_pid > 0 and OS.is_process_running(interruption_pid):
+		interruption_kill_ok = OS.kill(interruption_pid) == OK
+	_expect(interruption_kill_ok, "parent forcibly terminates the paused writer after its stage marker is closed")
+	if interruption_pid > 0:
+		for attempt in range(500):
+			if not OS.is_process_running(interruption_pid):
+				break
+			await create_timer(0.01).timeout
+	_expect(interruption_pid > 0 and not OS.is_process_running(interruption_pid), "interrupted writer process is no longer running")
+	if interruption_marker_found:
+		_expect(not FileAccess.file_exists(interruption_path) and FileAccess.file_exists(interruption_path + ".previous") and FileAccess.file_exists(interruption_path + ".tmp"), "forced termination leaves the expected staged-primary and complete-temp filesystem state")
+		var recovery_output: Array = []
+		var recovery_exit: int = OS.execute(executable, ["--headless", "--path", project_root, "--script", "res://tests/save_restart_process.gd", "--", "store_recovery_reader", interruption_path], recovery_output, true)
+		_expect(recovery_exit == 0 and str(recovery_output).contains("SAVE_STORE_RECOVERY_READER_OK"), "fresh recovery process restores the last known-good generation after forced writer termination; exit=" + str(recovery_exit) + " output=" + str(recovery_output))
+	else:
+		_expect(false, "fresh recovery process is not run because the child never reached the deterministic interruption boundary")
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var interruption_cleanup_path: String = interruption_path + suffix
+		if FileAccess.file_exists(interruption_cleanup_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(interruption_cleanup_path))
+	if FileAccess.file_exists(interruption_marker):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(interruption_marker))
+
 	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
 		var restart_cleanup_path: String = restart_path + suffix
 		if FileAccess.file_exists(restart_cleanup_path):
