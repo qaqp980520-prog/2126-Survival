@@ -473,6 +473,13 @@ func _run() -> void:
 	world.player.global_position = boundary_b_backup_live_position
 	var boundary_b_backup_load: Dictionary = world.call("load_game", boundary_path)
 	_expect(bool(boundary_b_backup_load.get("ok", false)) and world.player.global_position.is_equal_approx(boundary_old_position), "backup created by the follow-up save restores the recovered player state after primary corruption")
+	_expect(bool(boundary_b_backup_load.get("recovered_from_backup", false)), "follow-up load explicitly reports recovery from the backup sidecar")
+	var boundary_b_backup_recovery: Dictionary = boundary_b_backup_load.get("backup_recovery", {})
+	_expect(str(boundary_b_backup_recovery.get("phase", "")) == "backup_promoted", "follow-up load reports the verified backup promotion phase")
+	var boundary_b_corrupt_archive: String = str(boundary_b_backup_recovery.get("archive_path", ""))
+	_expect(not boundary_b_corrupt_archive.is_empty() and FileAccess.file_exists(boundary_b_corrupt_archive), "corrupt follow-up primary is preserved in its diagnostic archive")
+	if not boundary_b_corrupt_archive.is_empty() and FileAccess.file_exists(boundary_b_corrupt_archive):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(boundary_b_corrupt_archive))
 
 
 	# Boundary C: new primary was promoted, but the old primary remains staged.
