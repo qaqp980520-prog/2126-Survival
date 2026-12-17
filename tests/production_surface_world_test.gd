@@ -539,6 +539,63 @@ func _run() -> void:
 		if FileAccess.file_exists(interruption_marker):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(interruption_marker))
 
+	# Interrupt after .tmp -> primary has completed, but before the writer cleans .previous.
+	# A fresh process must keep generation 2 and safely remove the redundant generation-1 previous file.
+	var promoted_path: String = "user://tests/production_surface_world_post_promotion_interruption_run683.save"
+	var promoted_marker: String = "user://tests/production_surface_world_post_promotion_interruption_run683.marker"
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var stale_promoted_path: String = promoted_path + suffix
+		if FileAccess.file_exists(stale_promoted_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(stale_promoted_path))
+	if FileAccess.file_exists(promoted_marker):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(promoted_marker))
+	var promoted_baseline_output: Array = []
+	var promoted_baseline_exit: int = OS.execute(executable, ["--headless", "--path", project_root, "--script", "res://tests/save_restart_process.gd", "--", "store_baseline", promoted_path], promoted_baseline_output, true)
+	_expect(promoted_baseline_exit == 0 and str(promoted_baseline_output).contains("SAVE_STORE_BASELINE_OK"), "post-promotion interruption fixture creates a valid generation-1 primary")
+	var promoted_writer_pid: int = -1
+	if promoted_baseline_exit == 0:
+		promoted_writer_pid = OS.create_process(executable, ["--headless", "--path", project_root, "--script", "res://tests/save_restart_process.gd", "--", "store_post_promotion_writer", promoted_path, promoted_marker])
+	_expect(promoted_writer_pid > 0, "post-promotion interrupted writer child process starts")
+	var promoted_marker_found: bool = false
+	if promoted_writer_pid > 0:
+		for attempt in range(500):
+			if FileAccess.file_exists(promoted_marker):
+				promoted_marker_found = true
+				break
+			if not OS.is_process_running(promoted_writer_pid):
+				break
+			await create_timer(0.01).timeout
+	_expect(promoted_marker_found, "child reaches the promoted-primary-before-previous-cleanup boundary")
+	var promoted_kill_ok: bool = false
+	if promoted_writer_pid > 0 and OS.is_process_running(promoted_writer_pid):
+		promoted_kill_ok = OS.kill(promoted_writer_pid) == OK
+	_expect(promoted_kill_ok, "parent terminates writer after the new primary has been promoted")
+	var promoted_writer_stopped: bool = promoted_writer_pid > 0 and not OS.is_process_running(promoted_writer_pid)
+	if promoted_writer_pid > 0 and not promoted_writer_stopped:
+		OS.kill(promoted_writer_pid)
+		for attempt in range(500):
+			if not OS.is_process_running(promoted_writer_pid):
+				promoted_writer_stopped = true
+				break
+			await create_timer(0.01).timeout
+	_expect(promoted_writer_stopped, "post-promotion writer is confirmed stopped before recovery or cleanup")
+	if promoted_marker_found and promoted_writer_stopped:
+		_expect(FileAccess.file_exists(promoted_path) and FileAccess.file_exists(promoted_path + ".previous") and not FileAccess.file_exists(promoted_path + ".tmp"), "forced termination leaves a valid promoted primary and previous snapshot")
+		var promoted_recovery_output: Array = []
+		var promoted_recovery_exit: int = OS.execute(executable, ["--headless", "--path", project_root, "--script", "res://tests/save_restart_process.gd", "--", "store_post_promotion_reader", promoted_path], promoted_recovery_output, true)
+		_expect(promoted_recovery_exit == 0 and str(promoted_recovery_output).contains("SAVE_STORE_POST_PROMOTION_RECOVERY_OK"), "fresh reader keeps generation 2 and cleans redundant previous snapshot; exit=" + str(promoted_recovery_exit) + " output=" + str(promoted_recovery_output))
+	elif not promoted_marker_found:
+		_expect(false, "post-promotion recovery is skipped because writer never reached the promotion boundary")
+	else:
+		_expect(false, "post-promotion recovery is skipped while writer may still be alive")
+	if promoted_writer_stopped:
+		for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+			var promoted_cleanup_path: String = promoted_path + suffix
+			if FileAccess.file_exists(promoted_cleanup_path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(promoted_cleanup_path))
+		if FileAccess.file_exists(promoted_marker):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(promoted_marker))
+
 	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
 		var restart_cleanup_path: String = restart_path + suffix
 		if FileAccess.file_exists(restart_cleanup_path):
