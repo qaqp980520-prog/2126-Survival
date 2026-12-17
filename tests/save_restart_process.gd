@@ -129,6 +129,16 @@ func _run() -> void:
 			await process_frame
 			quit(15)
 			return
+		# The controller detaches and queues the old chunk root for deletion.
+		# Wait one frame and prove the original crate instance is actually gone,
+		# rather than relying only on the controller registry reporting unloaded.
+		await process_frame
+		if is_instance_valid(initial_origin_crate):
+			push_error("Reader origin SalvageCrate instance survived chunk unload.")
+			world.queue_free()
+			await process_frame
+			quit(20)
+			return
 		# Stream back to origin; the controller must instantiate a new root and
 		# apply the saved registry record to the new SalvageCrate node.
 		if not bool(world.call("debug_move_player_to", Vector3(5.0, 0.0, 5.0))):
