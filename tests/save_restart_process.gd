@@ -71,6 +71,17 @@ func _run() -> void:
 			return
 		print("SAVE_RESTART_WRITER_OK: " + save_path + " crate_state=" + str(live_state))
 	else:
+		# Keep the original origin node identity so the test proves that the
+		# post-load object is newly instantiated, not the old instance.
+		var initial_origin_root: Node3D = world.chunk_controller.get_chunk_root(ORIGIN_CHUNK_ID)
+		var initial_origin_crate: Node = initial_origin_root.get_node_or_null("SalvageCrate") if initial_origin_root != null else null
+		if initial_origin_crate == null:
+			push_error("Reader could not capture the initial origin crate instance.")
+			world.queue_free()
+			await process_frame
+			quit(14)
+			return
+		var initial_crate_instance_id: int = initial_origin_crate.get_instance_id()
 		var load_result: Dictionary = world.call("load_game", save_path)
 		if not bool(load_result.get("ok", false)):
 			push_error("Reader process failed to load the writer save: " + str(load_result))
@@ -111,7 +122,45 @@ func _run() -> void:
 			await process_frame
 			quit(8)
 			return
-		print("SAVE_RESTART_READER_OK: player position and semantic crate state restored; live count=" + str(restored_object_count))
+		# Loading the distant saved player position must unload the original chunk.
+		if world.chunk_controller.is_chunk_loaded(ORIGIN_CHUNK_ID):
+			push_error("Reader did not unload the origin chunk after restoring the distant player position.")
+			world.queue_free()
+			await process_frame
+			quit(15)
+			return
+		# Stream back to origin; the controller must instantiate a new root and
+		# apply the saved registry record to the new SalvageCrate node.
+		if not bool(world.call("debug_move_player_to", Vector3(5.0, 0.0, 5.0))):
+			push_error("Reader could not stream back to the origin chunk.")
+			world.queue_free()
+			await process_frame
+			quit(16)
+			return
+		await process_frame
+		await process_frame
+		var rebuilt_origin_root: Node3D = world.chunk_controller.get_chunk_root(ORIGIN_CHUNK_ID)
+		var rebuilt_crate: Node = rebuilt_origin_root.get_node_or_null("SalvageCrate") if rebuilt_origin_root != null else null
+		if rebuilt_crate == null or not is_instance_valid(rebuilt_crate) or not rebuilt_crate.is_inside_tree():
+			push_error("Reader did not instantiate a live SalvageCrate node after origin chunk reload.")
+			world.queue_free()
+			await process_frame
+			quit(17)
+			return
+		if rebuilt_crate.get_instance_id() == initial_crate_instance_id:
+			push_error("Reader reused the original SalvageCrate instance instead of rebuilding the chunk node.")
+			world.queue_free()
+			await process_frame
+			quit(18)
+			return
+		var rebuilt_crate_state: Dictionary = rebuilt_crate.call("get_world_object_state")
+		if rebuilt_crate_state != EXPECTED_CRATE_STATE:
+			push_error("Re-instantiated SalvageCrate did not receive the persisted semantic state: " + str(rebuilt_crate_state))
+			world.queue_free()
+			await process_frame
+			quit(19)
+			return
+		print("SAVE_RESTART_READER_OK: independent process restored player, registry record, and re-instantiated crate node; live count=" + str(restored_object_count))
 	world.queue_free()
 	await process_frame
 	quit(0)
