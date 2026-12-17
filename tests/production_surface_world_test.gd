@@ -424,6 +424,46 @@ func _run() -> void:
 		if FileAccess.file_exists(invalid_sidecar):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(invalid_sidecar))
 
+	# A corrupt primary and corrupt .previous must still recover from a valid .bak.
+	var invalid_previous_backup_path: String = "user://tests/production_surface_world_invalid_previous_valid_backup_run688.save"
+	var invalid_previous_backup_origin: Vector3 = world.player.global_position
+	var invalid_previous_backup_first_save: Dictionary = world.call("save_game", invalid_previous_backup_path)
+	world.player.global_position = invalid_previous_backup_origin + Vector3(4.0, 0.0, 0.0)
+	var invalid_previous_backup_second_save: Dictionary = world.call("save_game", invalid_previous_backup_path)
+	var invalid_previous_backup_previous: String = invalid_previous_backup_path + ".previous"
+	var invalid_previous_backup_copy: int = DirAccess.copy_absolute(ProjectSettings.globalize_path(invalid_previous_backup_path), ProjectSettings.globalize_path(invalid_previous_backup_previous))
+	var invalid_previous_backup_setup_ok: bool = bool(invalid_previous_backup_first_save.get("ok", false)) and bool(invalid_previous_backup_second_save.get("ok", false)) and FileAccess.file_exists(invalid_previous_backup_path + ".bak") and invalid_previous_backup_copy == OK
+	_expect(invalid_previous_backup_setup_ok, "invalid-primary recovery fixture creates a valid backup and previous sidecar")
+	if invalid_previous_backup_setup_ok:
+		for invalid_recovery_path in [invalid_previous_backup_path, invalid_previous_backup_previous]:
+			var invalid_recovery_file: FileAccess = FileAccess.open(invalid_recovery_path, FileAccess.WRITE)
+			_expect(invalid_recovery_file != null, "invalid-primary recovery fixture opens " + invalid_recovery_path.get_file())
+			if invalid_recovery_file != null:
+				invalid_recovery_file.store_string("{ invalid recovery sidecar")
+				invalid_recovery_file.flush()
+				invalid_recovery_file.close()
+		var invalid_previous_backup_live_position: Vector3 = invalid_previous_backup_origin + Vector3(9.0, 0.0, 0.0)
+		world.player.global_position = invalid_previous_backup_live_position
+		var invalid_previous_backup_load: Dictionary = world.call("load_game", invalid_previous_backup_path)
+		_expect(bool(invalid_previous_backup_load.get("ok", false)), "load recovers a valid backup when both primary and previous are invalid; result=" + str(invalid_previous_backup_load))
+		_expect(bool(invalid_previous_backup_load.get("recovered_from_backup", false)), "invalid-previous recovery reports backup provenance")
+		var invalid_previous_backup_interrupted: Dictionary = invalid_previous_backup_load.get("interrupted_write_recovery", {})
+		_expect(str(invalid_previous_backup_interrupted.get("phase", "")) == "backup_recovered", "invalid previous sidecar enters the backup-recovered interrupted-write branch")
+		var invalid_previous_backup_recovery: Dictionary = invalid_previous_backup_load.get("backup_recovery", {})
+		_expect(str(invalid_previous_backup_recovery.get("phase", "")) == "backup_promoted", "valid backup is promoted after invalid previous is archived")
+		_expect(world.player.global_position.is_equal_approx(invalid_previous_backup_origin), "invalid-primary recovery restores the last known-good backup state")
+		var invalid_previous_archive: String = str(invalid_previous_backup_interrupted.get("archive_path", ""))
+		var invalid_primary_archive: String = str(invalid_previous_backup_recovery.get("archive_path", ""))
+		_expect(not invalid_previous_archive.is_empty() and FileAccess.file_exists(invalid_previous_archive), "invalid previous sidecar is preserved in a diagnostic archive")
+		_expect(not invalid_primary_archive.is_empty() and FileAccess.file_exists(invalid_primary_archive), "invalid primary is preserved in a separate diagnostic archive")
+		for invalid_previous_cleanup_suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+			var invalid_previous_cleanup_path: String = invalid_previous_backup_path + invalid_previous_cleanup_suffix
+			if FileAccess.file_exists(invalid_previous_cleanup_path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(invalid_previous_cleanup_path))
+		for invalid_archive in [invalid_previous_archive, invalid_primary_archive]:
+			if not invalid_archive.is_empty() and FileAccess.file_exists(invalid_archive):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(invalid_archive))
+
 	# Deterministic on-disk snapshots of each durable write boundary. These model
 	# process interruption states; they do not claim to simulate hardware power loss.
 	var boundary_path: String = "user://tests/production_surface_world_write_boundary_run673.save"
