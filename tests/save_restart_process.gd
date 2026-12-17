@@ -28,7 +28,7 @@ func _run() -> void:
 			push_error("Invalid arguments for SaveStore interruption mode.")
 			quit(2)
 			return
-		await _run_store_interruption_mode(mode, args)
+		_run_store_interruption_mode(mode, args)
 		return
 	if args.size() != 2 or (mode != "writer" and mode != "reader"):
 		push_error("Unknown restart test mode or invalid arguments: " + mode)
