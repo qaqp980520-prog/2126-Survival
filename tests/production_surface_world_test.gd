@@ -511,25 +511,33 @@ func _run() -> void:
 	if interruption_pid > 0 and OS.is_process_running(interruption_pid):
 		interruption_kill_ok = OS.kill(interruption_pid) == OK
 	_expect(interruption_kill_ok, "parent forcibly terminates the paused writer after its stage marker is closed")
-	if interruption_pid > 0:
+	var interruption_writer_stopped: bool = interruption_pid > 0 and not OS.is_process_running(interruption_pid)
+	if interruption_pid > 0 and not interruption_writer_stopped:
+		# Retry termination before touching shared fixture files; never race a live writer.
+		OS.kill(interruption_pid)
 		for attempt in range(500):
 			if not OS.is_process_running(interruption_pid):
+				interruption_writer_stopped = true
 				break
 			await create_timer(0.01).timeout
-	_expect(interruption_pid > 0 and not OS.is_process_running(interruption_pid), "interrupted writer process is no longer running")
-	if interruption_marker_found:
+	_expect(interruption_writer_stopped, "interrupted writer is confirmed stopped before recovery or fixture cleanup")
+	if interruption_marker_found and interruption_writer_stopped:
 		_expect(not FileAccess.file_exists(interruption_path) and FileAccess.file_exists(interruption_path + ".previous") and FileAccess.file_exists(interruption_path + ".tmp"), "forced termination leaves the expected staged-primary and complete-temp filesystem state")
 		var recovery_output: Array = []
 		var recovery_exit: int = OS.execute(executable, ["--headless", "--path", project_root, "--script", "res://tests/save_restart_process.gd", "--", "store_recovery_reader", interruption_path], recovery_output, true)
 		_expect(recovery_exit == 0 and str(recovery_output).contains("SAVE_STORE_RECOVERY_READER_OK"), "fresh recovery process restores the last known-good generation after forced writer termination; exit=" + str(recovery_exit) + " output=" + str(recovery_output))
-	else:
+	elif not interruption_marker_found:
 		_expect(false, "fresh recovery process is not run because the child never reached the deterministic interruption boundary")
-	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
-		var interruption_cleanup_path: String = interruption_path + suffix
-		if FileAccess.file_exists(interruption_cleanup_path):
-			DirAccess.remove_absolute(ProjectSettings.globalize_path(interruption_cleanup_path))
-	if FileAccess.file_exists(interruption_marker):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(interruption_marker))
+	else:
+		_expect(false, "fresh recovery process is not run while the interrupted writer may still be alive")
+	# Do not remove files that a still-running child could still own or mutate.
+	if interruption_writer_stopped:
+		for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+			var interruption_cleanup_path: String = interruption_path + suffix
+			if FileAccess.file_exists(interruption_cleanup_path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(interruption_cleanup_path))
+		if FileAccess.file_exists(interruption_marker):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(interruption_marker))
 
 	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
 		var restart_cleanup_path: String = restart_path + suffix
