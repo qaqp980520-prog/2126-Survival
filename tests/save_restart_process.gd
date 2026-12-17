@@ -22,8 +22,8 @@ func _run() -> void:
 		return
 	var mode: String = args[0]
 	var save_path: String = args[1]
-	if mode in ["store_baseline", "store_interrupted_writer", "store_recovery_reader"]:
-		var expected_args: int = 3 if mode == "store_interrupted_writer" else 2
+	if mode in ["store_baseline", "store_interrupted_writer", "store_recovery_reader", "store_post_promotion_writer", "store_post_promotion_reader"]:
+		var expected_args: int = 3 if mode in ["store_interrupted_writer", "store_post_promotion_writer"] else 2
 		if args.size() != expected_args:
 			push_error("Invalid arguments for SaveStore interruption mode.")
 			quit(2)
@@ -223,6 +223,45 @@ func _run_store_interruption_mode(mode: String, args: PackedStringArray) -> void
 		var interrupted_result: Dictionary = SaveStoreScript.write_atomic(save_path, SaveStoreScript.encode_envelope(next_envelope), validator, pause_before_primary_promotion)
 		push_error("Interrupted writer unexpectedly returned instead of pausing at primary promotion: " + str(interrupted_result))
 		quit(31)
+		return
+	if mode == "store_post_promotion_writer":
+		var marker_path: String = args[2]
+		var next_envelope: Dictionary = SaveStoreScript.build_envelope({"kind": "save_store_interruption_fixture", "generation": 2}, int(Time.get_unix_time_from_system()))
+		var pause_after_primary_promotion := func(source_path: String, destination_path: String) -> int:
+			var expected_source: String = ProjectSettings.globalize_path(save_path + ".tmp")
+			var expected_destination: String = ProjectSettings.globalize_path(save_path)
+			if source_path == expected_source and destination_path == expected_destination:
+				var rename_error: int = DirAccess.rename_absolute(source_path, destination_path)
+				if rename_error != OK:
+					return rename_error
+				var marker_file := FileAccess.open(marker_path, FileAccess.WRITE)
+				if marker_file == null:
+					return FileAccess.get_open_error()
+				marker_file.store_string("NEW_PRIMARY_PROMOTED_BEFORE_PREVIOUS_CLEANUP")
+				marker_file.flush()
+				marker_file.close()
+				# Parent terminates this child after the promoted primary is visible.
+				while true:
+					OS.delay_msec(10)
+			return DirAccess.rename_absolute(source_path, destination_path)
+		var interrupted_result: Dictionary = SaveStoreScript.write_atomic(save_path, SaveStoreScript.encode_envelope(next_envelope), validator, pause_after_primary_promotion)
+		push_error("Post-promotion writer unexpectedly returned instead of pausing before previous cleanup: " + str(interrupted_result))
+		quit(34)
+		return
+	if mode == "store_post_promotion_reader":
+		var recovery: Dictionary = SaveStoreScript.recover_interrupted_write(save_path, validator)
+		if not bool(recovery.get("ok", false)) or str(recovery.get("phase", "")) != "primary_already_valid":
+			push_error("Fresh recovery process did not retain the promoted primary and clean the valid previous snapshot: " + str(recovery))
+			quit(35)
+			return
+		var restored: Dictionary = SaveStoreScript.read_valid_file(save_path, validator)
+		var payload: Dictionary = restored.get("payload", {}) if bool(restored.get("ok", false)) else {}
+		if not bool(restored.get("ok", false)) or int(payload.get("generation", -1)) != 2 or FileAccess.file_exists(save_path + ".previous"):
+			push_error("Fresh recovery process did not preserve generation 2 and remove the redundant previous file: " + str(restored))
+			quit(36)
+			return
+		print("SAVE_STORE_POST_PROMOTION_RECOVERY_OK: primary_already_valid generation=2 previous_cleaned")
+		quit(0)
 		return
 	if mode == "store_recovery_reader":
 		var recovery: Dictionary = SaveStoreScript.recover_interrupted_write(save_path, validator)
