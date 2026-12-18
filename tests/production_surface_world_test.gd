@@ -1,9 +1,13 @@
 extends SceneTree
 
 const WorldScene = preload("res://world/SurfaceWorld.tscn")
+const SaveStoreScript = preload("res://systems/SurfaceWorldSaveStore.gd")
 const ORIGIN_CHUNK_ID: String = "surface/chunk_0_0"
 var failures: Array[String] = []
 var world: Node3D
+var _backup_promotion_target: String = ""
+var _backup_promotion_fail_rollback: bool = false
+var _backup_promotion_failure_seen: bool = false
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -575,6 +579,74 @@ func _run() -> void:
 		if FileAccess.file_exists(boundary_cleanup_path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(boundary_cleanup_path))
 
+
+	# Directly exercise promote_backup() rename failure after the corrupt Primary is archived.
+	# The first case must roll the original artifact back; the second must report recovery_required
+	# and preserve the archive when that rollback also fails.
+	var backup_promotion_path: String = "user://tests/production_surface_world_backup_promotion_rollback_run697.save"
+	var backup_promotion_validator: Callable = Callable(world, "_validate_saved_payload_for_store")
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var stale_backup_promotion_path: String = backup_promotion_path + suffix
+		if FileAccess.file_exists(stale_backup_promotion_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(stale_backup_promotion_path))
+	var backup_promotion_first: Dictionary = world.call("save_game", backup_promotion_path)
+	_expect(bool(backup_promotion_first.get("ok", false)), "backup-promotion rollback fixture writes its first valid generation")
+	world.player.global_position += Vector3(3.0, 0.0, 0.0)
+	var backup_promotion_second: Dictionary = world.call("save_game", backup_promotion_path)
+	_expect(bool(backup_promotion_second.get("ok", false)) and FileAccess.file_exists(backup_promotion_path + ".bak"), "backup-promotion rollback fixture creates a verified backup")
+	_expect(_write_text_fixture(backup_promotion_path, "{ invalid primary before backup promotion"), "backup-promotion rollback fixture corrupts only the primary")
+	_backup_promotion_target = ProjectSettings.globalize_path(backup_promotion_path)
+	_backup_promotion_fail_rollback = false
+	_backup_promotion_failure_seen = false
+	var backup_promotion_rollback_report: Dictionary = SaveStoreScript.promote_backup(backup_promotion_path, backup_promotion_validator, Callable(self, "_rename_fail_backup_promotion"))
+	var backup_promotion_archive: String = str(backup_promotion_rollback_report.get("archive_path", ""))
+	_expect(not bool(backup_promotion_rollback_report.get("ok", false)) and str(backup_promotion_rollback_report.get("phase", "")) == "backup_promote", "backup promotion failure is reported after corrupt-primary archival")
+	_expect(int(backup_promotion_rollback_report.get("error", OK)) != OK and not bool(backup_promotion_rollback_report.get("recovery_required", true)), "successful corrupt-primary rollback reports promotion error without an outstanding recovery barrier")
+	_expect(int(backup_promotion_rollback_report.get("rollback_error", ERR_UNAVAILABLE)) == OK, "successful corrupt-primary rollback reports an OK rollback result")
+	_expect(FileAccess.file_exists(backup_promotion_path) and FileAccess.get_file_as_string(backup_promotion_path) == "{ invalid primary before backup promotion", "successful rollback restores the exact corrupt primary bytes")
+	_expect(not backup_promotion_archive.is_empty() and not FileAccess.file_exists(backup_promotion_archive), "successful rollback consumes the temporary diagnostic archive back into Primary")
+	_expect(FileAccess.file_exists(backup_promotion_path + ".bak") and not FileAccess.file_exists(backup_promotion_path + ".restore.tmp"), "failed promotion preserves the valid backup and cleans the restore temp")
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var rollback_cleanup_path: String = backup_promotion_path + suffix
+		if FileAccess.file_exists(rollback_cleanup_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(rollback_cleanup_path))
+
+	var backup_double_failure_path: String = "user://tests/production_surface_world_backup_promotion_double_failure_run697.save"
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var stale_double_failure_path: String = backup_double_failure_path + suffix
+		if FileAccess.file_exists(stale_double_failure_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(stale_double_failure_path))
+	var double_failure_first: Dictionary = world.call("save_game", backup_double_failure_path)
+	_expect(bool(double_failure_first.get("ok", false)), "double-failure fixture writes its first valid generation")
+	world.player.global_position += Vector3(3.0, 0.0, 0.0)
+	var double_failure_second: Dictionary = world.call("save_game", backup_double_failure_path)
+	_expect(bool(double_failure_second.get("ok", false)) and FileAccess.file_exists(backup_double_failure_path + ".bak"), "double-failure fixture creates a verified backup")
+	_expect(_write_text_fixture(backup_double_failure_path, "{ invalid primary before double failure"), "double-failure fixture corrupts only the primary")
+	_backup_promotion_target = ProjectSettings.globalize_path(backup_double_failure_path)
+	_backup_promotion_fail_rollback = true
+	_backup_promotion_failure_seen = false
+	var backup_double_failure_report: Dictionary = SaveStoreScript.promote_backup(backup_double_failure_path, backup_promotion_validator, Callable(self, "_rename_fail_backup_promotion"))
+	var backup_double_failure_archive: String = str(backup_double_failure_report.get("archive_path", ""))
+	_expect(not bool(backup_double_failure_report.get("ok", false)) and str(backup_double_failure_report.get("phase", "")) == "backup_promote", "double failure reports the backup-promotion failure")
+	_expect(bool(backup_double_failure_report.get("recovery_required", false)) and int(backup_double_failure_report.get("rollback_error", OK)) != OK, "double failure exposes the failed rollback and retains recovery_required")
+	_expect(not FileAccess.file_exists(backup_double_failure_path) and not backup_double_failure_archive.is_empty() and FileAccess.file_exists(backup_double_failure_archive), "double failure preserves the archived corrupt primary while Primary remains absent")
+	_expect(FileAccess.file_exists(backup_double_failure_path + ".bak") and not FileAccess.file_exists(backup_double_failure_path + ".restore.tmp"), "double failure preserves the validated backup and removes the failed restore temp")
+	_backup_promotion_fail_rollback = false
+	_backup_promotion_failure_seen = false
+	var backup_double_failure_retry: Dictionary = SaveStoreScript.promote_backup(backup_double_failure_path, backup_promotion_validator)
+	_expect(bool(backup_double_failure_retry.get("ok", false)) and str(backup_double_failure_retry.get("phase", "")) == "backup_promoted", "retry promotes the validated backup after the injected rollback obstruction is removed")
+	var backup_double_failure_verified: Dictionary = SaveStoreScript.read_valid_file(backup_double_failure_path, backup_promotion_validator)
+	_expect(bool(backup_double_failure_verified.get("ok", false)) and FileAccess.file_exists(backup_double_failure_archive), "retry restores a valid Primary without deleting the preserved corrupt archive")
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var double_failure_cleanup_path: String = backup_double_failure_path + suffix
+		if FileAccess.file_exists(double_failure_cleanup_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(double_failure_cleanup_path))
+	if not backup_double_failure_archive.is_empty() and FileAccess.file_exists(backup_double_failure_archive):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(backup_double_failure_archive))
+	_backup_promotion_target = ""
+	_backup_promotion_fail_rollback = false
+	_backup_promotion_failure_seen = false
+
 	var restart_path: String = "user://tests/production_surface_world_fresh_process_run670.save"
 	var project_root: String = ProjectSettings.globalize_path("res://")
 	var executable: String = OS.get_executable_path()
@@ -722,6 +794,15 @@ func _write_text_fixture(path: String, value: String) -> bool:
 	var write_error: int = file.get_error()
 	file.close()
 	return write_error == OK
+
+
+func _rename_fail_backup_promotion(source_path: String, destination_path: String) -> int:
+	if destination_path == _backup_promotion_target and source_path == _backup_promotion_target + ".restore.tmp" and not _backup_promotion_failure_seen:
+		_backup_promotion_failure_seen = true
+		return ERR_CANT_CREATE
+	if _backup_promotion_fail_rollback and destination_path == _backup_promotion_target and source_path.contains(".corrupt."):
+		return ERR_CANT_CREATE
+	return DirAccess.rename_absolute(source_path, destination_path)
 
 func _expect(condition: bool, message: String) -> void:
 	if condition:
