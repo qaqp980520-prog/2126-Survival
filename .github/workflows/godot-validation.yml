@@ -25,11 +25,15 @@ concurrency:
 
 jobs:
   godot-full-validation:
-    name: Godot Full Compatibility Gate
+    strategy:
+      fail-fast: false
+      matrix:
+        godot_version: ["4.3", "4.8"]
+    name: Godot Full Compatibility Gate (${{ matrix.godot_version }})
     timeout-minutes: 15
     runs-on: ubuntu-latest
     container:
-      image: barichello/godot-ci:4.3
+      image: barichello/godot-ci:${{ matrix.godot_version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -55,6 +59,7 @@ jobs:
       - name: Print engine version and verify test inputs
         run: |
           godot --version
+          godot --version | grep -F "${{ matrix.godot_version }}."
           test -f daily_games/KROLL_Signal_Sweep/project.godot
           test -f daily_games/KROLL_Orbital_Convoy/project.godot
           test -f daily_games/KROLL_Gravity_Lander/project.godot
