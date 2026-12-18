@@ -341,6 +341,22 @@ func _run() -> void:
 		if FileAccess.file_exists(no_backup_cleanup):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(no_backup_cleanup))
 
+	var missing_no_backup_path: String = "user://tests/production_surface_world_missing_primary_no_backup_run693.save"
+	var missing_no_backup_origin: Vector3 = world.player.global_position
+	var missing_no_backup_save: Dictionary = world.call("save_game", missing_no_backup_path)
+	_expect(bool(missing_no_backup_save.get("ok", false)) and not FileAccess.file_exists(missing_no_backup_path + ".bak"), "missing-primary fail-closed fixture creates a first-write primary without a backup")
+	if FileAccess.file_exists(missing_no_backup_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(missing_no_backup_path))
+	world.player.global_position = missing_no_backup_origin + Vector3(6.0, 0.0, 0.0)
+	var missing_no_backup_load: Dictionary = world.call("load_game", missing_no_backup_path)
+	_expect(not bool(missing_no_backup_load.get("ok", true)), "missing primary without a valid backup is rejected")
+	_expect(world.player.global_position.is_equal_approx(missing_no_backup_origin + Vector3(6.0, 0.0, 0.0)), "missing-primary recovery without backup leaves the live world unchanged")
+	_expect(not FileAccess.file_exists(missing_no_backup_path) and not FileAccess.file_exists(missing_no_backup_path + ".bak"), "missing-primary failure does not fabricate or replace save files")
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var missing_no_backup_cleanup: String = missing_no_backup_path + suffix
+		if FileAccess.file_exists(missing_no_backup_cleanup):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(missing_no_backup_cleanup))
+
 	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
 		var cleanup_path: String = disk_save_path + suffix
 		if FileAccess.file_exists(cleanup_path):
