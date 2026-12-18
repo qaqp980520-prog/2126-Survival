@@ -37,6 +37,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+      - name: Ensure headless fontconfig runtime library
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends libfontconfig1
+          ldconfig -p | grep -F "libfontconfig.so.1"
       - name: Prepare candidate files when not yet merged
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
