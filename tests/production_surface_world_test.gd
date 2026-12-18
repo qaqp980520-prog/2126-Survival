@@ -464,6 +464,31 @@ func _run() -> void:
 			if not invalid_archive.is_empty() and FileAccess.file_exists(invalid_archive):
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(invalid_archive))
 
+	# A valid primary must remain authoritative when only .previous is corrupt.
+	var valid_primary_invalid_previous_path: String = "user://tests/production_surface_world_valid_primary_invalid_previous_run690.save"
+	var valid_primary_invalid_previous_origin: Vector3 = world.player.global_position
+	var valid_primary_invalid_previous_save: Dictionary = world.call("save_game", valid_primary_invalid_previous_path)
+	var valid_primary_invalid_previous_previous: String = valid_primary_invalid_previous_path + ".previous"
+	var valid_primary_invalid_previous_copy: int = DirAccess.copy_absolute(ProjectSettings.globalize_path(valid_primary_invalid_previous_path), ProjectSettings.globalize_path(valid_primary_invalid_previous_previous))
+	var valid_primary_invalid_previous_setup: bool = bool(valid_primary_invalid_previous_save.get("ok", false)) and valid_primary_invalid_previous_copy == OK
+	_expect(valid_primary_invalid_previous_setup, "valid-primary recovery fixture creates a valid primary and previous copy")
+	if valid_primary_invalid_previous_setup:
+		_expect(_write_text_fixture(valid_primary_invalid_previous_previous, "{ invalid previous sidecar"), "valid-primary recovery fixture corrupts only the previous sidecar")
+		world.player.global_position = valid_primary_invalid_previous_origin + Vector3(9.0, 0.0, 0.0)
+		var valid_primary_invalid_previous_load: Dictionary = world.call("load_game", valid_primary_invalid_previous_path)
+		_expect(bool(valid_primary_invalid_previous_load.get("ok", false)) and world.player.global_position.is_equal_approx(valid_primary_invalid_previous_origin), "load keeps the valid primary when only previous is corrupt")
+		var valid_primary_invalid_previous_recovery: Dictionary = valid_primary_invalid_previous_load.get("interrupted_write_recovery", {})
+		_expect(str(valid_primary_invalid_previous_recovery.get("phase", "")) == "invalid_previous_archived", "valid primary recovery reports invalid-previous archival")
+		var valid_primary_invalid_previous_archive: String = str(valid_primary_invalid_previous_recovery.get("archive_path", ""))
+		_expect(not valid_primary_invalid_previous_archive.is_empty() and FileAccess.file_exists(valid_primary_invalid_previous_archive), "invalid previous is preserved in a diagnostic archive")
+		_expect(FileAccess.file_exists(valid_primary_invalid_previous_path) and not FileAccess.file_exists(valid_primary_invalid_previous_previous), "valid primary remains in place and invalid previous is removed")
+		for valid_primary_cleanup_suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+			var valid_primary_cleanup_path: String = valid_primary_invalid_previous_path + valid_primary_cleanup_suffix
+			if FileAccess.file_exists(valid_primary_cleanup_path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(valid_primary_cleanup_path))
+		if not valid_primary_invalid_previous_archive.is_empty() and FileAccess.file_exists(valid_primary_invalid_previous_archive):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(valid_primary_invalid_previous_archive))
+
 	# Deterministic on-disk snapshots of each durable write boundary. These model
 	# process interruption states; they do not claim to simulate hardware power loss.
 	var boundary_path: String = "user://tests/production_surface_world_write_boundary_run673.save"
