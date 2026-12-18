@@ -1,9 +1,13 @@
 extends SceneTree
 
 const WorldScene = preload("res://world/SurfaceWorld.tscn")
+const SaveStoreScript = preload("res://systems/SurfaceWorldSaveStore.gd")
 const ORIGIN_CHUNK_ID: String = "surface/chunk_0_0"
 var failures: Array[String] = []
 var world: Node3D
+var _backup_promotion_target: String = ""
+var _backup_promotion_fail_rollback: bool = false
+var _backup_promotion_failure_seen: bool = false
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -341,6 +345,22 @@ func _run() -> void:
 		if FileAccess.file_exists(no_backup_cleanup):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(no_backup_cleanup))
 
+	var missing_no_backup_path: String = "user://tests/production_surface_world_missing_primary_no_backup_run693.save"
+	var missing_no_backup_origin: Vector3 = world.player.global_position
+	var missing_no_backup_save: Dictionary = world.call("save_game", missing_no_backup_path)
+	_expect(bool(missing_no_backup_save.get("ok", false)) and not FileAccess.file_exists(missing_no_backup_path + ".bak"), "missing-primary fail-closed fixture creates a first-write primary without a backup")
+	if FileAccess.file_exists(missing_no_backup_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(missing_no_backup_path))
+	world.player.global_position = missing_no_backup_origin + Vector3(6.0, 0.0, 0.0)
+	var missing_no_backup_load: Dictionary = world.call("load_game", missing_no_backup_path)
+	_expect(not bool(missing_no_backup_load.get("ok", true)), "missing primary without a valid backup is rejected")
+	_expect(world.player.global_position.is_equal_approx(missing_no_backup_origin + Vector3(6.0, 0.0, 0.0)), "missing-primary recovery without backup leaves the live world unchanged")
+	_expect(not FileAccess.file_exists(missing_no_backup_path) and not FileAccess.file_exists(missing_no_backup_path + ".bak"), "missing-primary failure does not fabricate or replace save files")
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var missing_no_backup_cleanup: String = missing_no_backup_path + suffix
+		if FileAccess.file_exists(missing_no_backup_cleanup):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(missing_no_backup_cleanup))
+
 	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
 		var cleanup_path: String = disk_save_path + suffix
 		if FileAccess.file_exists(cleanup_path):
@@ -424,6 +444,71 @@ func _run() -> void:
 		if FileAccess.file_exists(invalid_sidecar):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(invalid_sidecar))
 
+	# A corrupt primary and corrupt .previous must still recover from a valid .bak.
+	var invalid_previous_backup_path: String = "user://tests/production_surface_world_invalid_previous_valid_backup_run688.save"
+	var invalid_previous_backup_origin: Vector3 = world.player.global_position
+	var invalid_previous_backup_first_save: Dictionary = world.call("save_game", invalid_previous_backup_path)
+	world.player.global_position = invalid_previous_backup_origin + Vector3(4.0, 0.0, 0.0)
+	var invalid_previous_backup_second_save: Dictionary = world.call("save_game", invalid_previous_backup_path)
+	var invalid_previous_backup_previous: String = invalid_previous_backup_path + ".previous"
+	var invalid_previous_backup_copy: int = DirAccess.copy_absolute(ProjectSettings.globalize_path(invalid_previous_backup_path), ProjectSettings.globalize_path(invalid_previous_backup_previous))
+	var invalid_previous_backup_setup_ok: bool = bool(invalid_previous_backup_first_save.get("ok", false)) and bool(invalid_previous_backup_second_save.get("ok", false)) and FileAccess.file_exists(invalid_previous_backup_path + ".bak") and invalid_previous_backup_copy == OK
+	_expect(invalid_previous_backup_setup_ok, "invalid-primary recovery fixture creates a valid backup and previous sidecar")
+	if invalid_previous_backup_setup_ok:
+		for invalid_recovery_path in [invalid_previous_backup_path, invalid_previous_backup_previous]:
+			var invalid_recovery_file: FileAccess = FileAccess.open(invalid_recovery_path, FileAccess.WRITE)
+			_expect(invalid_recovery_file != null, "invalid-primary recovery fixture opens " + invalid_recovery_path.get_file())
+			if invalid_recovery_file != null:
+				invalid_recovery_file.store_string("{ invalid recovery sidecar")
+				invalid_recovery_file.flush()
+				invalid_recovery_file.close()
+		var invalid_previous_backup_live_position: Vector3 = invalid_previous_backup_origin + Vector3(9.0, 0.0, 0.0)
+		world.player.global_position = invalid_previous_backup_live_position
+		var invalid_previous_backup_load: Dictionary = world.call("load_game", invalid_previous_backup_path)
+		_expect(bool(invalid_previous_backup_load.get("ok", false)), "load recovers a valid backup when both primary and previous are invalid; result=" + str(invalid_previous_backup_load))
+		_expect(bool(invalid_previous_backup_load.get("recovered_from_backup", false)), "invalid-previous recovery reports backup provenance")
+		var invalid_previous_backup_interrupted: Dictionary = invalid_previous_backup_load.get("interrupted_write_recovery", {})
+		_expect(str(invalid_previous_backup_interrupted.get("phase", "")) == "backup_recovered", "invalid previous sidecar enters the backup-recovered interrupted-write branch")
+		var invalid_previous_backup_recovery: Dictionary = invalid_previous_backup_load.get("backup_recovery", {})
+		_expect(str(invalid_previous_backup_recovery.get("phase", "")) == "backup_promoted", "valid backup is promoted after invalid previous is archived")
+		_expect(world.player.global_position.is_equal_approx(invalid_previous_backup_origin), "invalid-primary recovery restores the last known-good backup state")
+		var invalid_previous_archive: String = str(invalid_previous_backup_interrupted.get("archive_path", ""))
+		var invalid_primary_archive: String = str(invalid_previous_backup_recovery.get("archive_path", ""))
+		_expect(not invalid_previous_archive.is_empty() and FileAccess.file_exists(invalid_previous_archive), "invalid previous sidecar is preserved in a diagnostic archive")
+		_expect(not invalid_primary_archive.is_empty() and FileAccess.file_exists(invalid_primary_archive), "invalid primary is preserved in a separate diagnostic archive")
+		for invalid_previous_cleanup_suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+			var invalid_previous_cleanup_path: String = invalid_previous_backup_path + invalid_previous_cleanup_suffix
+			if FileAccess.file_exists(invalid_previous_cleanup_path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(invalid_previous_cleanup_path))
+		for invalid_archive in [invalid_previous_archive, invalid_primary_archive]:
+			if not invalid_archive.is_empty() and FileAccess.file_exists(invalid_archive):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(invalid_archive))
+
+	# A valid primary must remain authoritative when only .previous is corrupt.
+	var valid_primary_invalid_previous_path: String = "user://tests/production_surface_world_valid_primary_invalid_previous_run690.save"
+	var valid_primary_invalid_previous_origin: Vector3 = world.player.global_position
+	var valid_primary_invalid_previous_save: Dictionary = world.call("save_game", valid_primary_invalid_previous_path)
+	var valid_primary_invalid_previous_previous: String = valid_primary_invalid_previous_path + ".previous"
+	var valid_primary_invalid_previous_copy: int = DirAccess.copy_absolute(ProjectSettings.globalize_path(valid_primary_invalid_previous_path), ProjectSettings.globalize_path(valid_primary_invalid_previous_previous))
+	var valid_primary_invalid_previous_setup: bool = bool(valid_primary_invalid_previous_save.get("ok", false)) and valid_primary_invalid_previous_copy == OK
+	_expect(valid_primary_invalid_previous_setup, "valid-primary recovery fixture creates a valid primary and previous copy")
+	if valid_primary_invalid_previous_setup:
+		_expect(_write_text_fixture(valid_primary_invalid_previous_previous, "{ invalid previous sidecar"), "valid-primary recovery fixture corrupts only the previous sidecar")
+		world.player.global_position = valid_primary_invalid_previous_origin + Vector3(9.0, 0.0, 0.0)
+		var valid_primary_invalid_previous_load: Dictionary = world.call("load_game", valid_primary_invalid_previous_path)
+		_expect(bool(valid_primary_invalid_previous_load.get("ok", false)) and world.player.global_position.is_equal_approx(valid_primary_invalid_previous_origin), "load keeps the valid primary when only previous is corrupt")
+		var valid_primary_invalid_previous_recovery: Dictionary = valid_primary_invalid_previous_load.get("interrupted_write_recovery", {})
+		_expect(str(valid_primary_invalid_previous_recovery.get("phase", "")) == "invalid_previous_archived", "valid primary recovery reports invalid-previous archival")
+		var valid_primary_invalid_previous_archive: String = str(valid_primary_invalid_previous_recovery.get("archive_path", ""))
+		_expect(not valid_primary_invalid_previous_archive.is_empty() and FileAccess.file_exists(valid_primary_invalid_previous_archive), "invalid previous is preserved in a diagnostic archive")
+		_expect(FileAccess.file_exists(valid_primary_invalid_previous_path) and not FileAccess.file_exists(valid_primary_invalid_previous_previous), "valid primary remains in place and invalid previous is removed")
+		for valid_primary_cleanup_suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+			var valid_primary_cleanup_path: String = valid_primary_invalid_previous_path + valid_primary_cleanup_suffix
+			if FileAccess.file_exists(valid_primary_cleanup_path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(valid_primary_cleanup_path))
+		if not valid_primary_invalid_previous_archive.is_empty() and FileAccess.file_exists(valid_primary_invalid_previous_archive):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(valid_primary_invalid_previous_archive))
+
 	# Deterministic on-disk snapshots of each durable write boundary. These model
 	# process interruption states; they do not claim to simulate hardware power loss.
 	var boundary_path: String = "user://tests/production_surface_world_write_boundary_run673.save"
@@ -457,6 +542,30 @@ func _run() -> void:
 	_expect(bool(boundary_b_load.get("ok", false)) and world.player.global_position.is_equal_approx(boundary_old_position), "boundary B restores the staged previous primary")
 	_expect(str(boundary_b_load.get("interrupted_write_recovery", {}).get("phase", "")) == "previous_primary_restored", "boundary B reports previous-primary recovery")
 	_expect(FileAccess.file_exists(boundary_path + ".tmp"), "boundary B preserves the truncated temp for diagnosis while restoring the valid previous primary")
+	var boundary_b_resave: Dictionary = world.call("save_game", boundary_path)
+	_expect(bool(boundary_b_resave.get("ok", false)), "a subsequent production save succeeds with the diagnostic truncated temp present")
+	_expect(FileAccess.file_exists(boundary_path) and not FileAccess.file_exists(boundary_path + ".tmp"), "successful save replaces the stale truncated temp with a verified primary and removes the temp path")
+	var boundary_b_reload: Dictionary = world.call("load_game", boundary_path)
+	_expect(bool(boundary_b_reload.get("ok", false)) and world.player.global_position.is_equal_approx(boundary_old_position), "the primary written after truncated-temp recovery remains loadable with the restored player state")
+	_expect(FileAccess.file_exists(boundary_path + ".bak"), "follow-up save preserves the recovered primary as a backup")
+	var boundary_b_corrupt_primary: FileAccess = FileAccess.open(boundary_path, FileAccess.WRITE)
+	_expect(boundary_b_corrupt_primary != null, "follow-up backup regression opens the new primary for corruption injection")
+	if boundary_b_corrupt_primary != null:
+		boundary_b_corrupt_primary.store_string("{ invalid follow-up primary")
+		boundary_b_corrupt_primary.flush()
+		boundary_b_corrupt_primary.close()
+	var boundary_b_backup_live_position: Vector3 = boundary_old_position + Vector3(8.0, 0.0, 0.0)
+	world.player.global_position = boundary_b_backup_live_position
+	var boundary_b_backup_load: Dictionary = world.call("load_game", boundary_path)
+	_expect(bool(boundary_b_backup_load.get("ok", false)) and world.player.global_position.is_equal_approx(boundary_old_position), "backup created by the follow-up save restores the recovered player state after primary corruption")
+	_expect(bool(boundary_b_backup_load.get("recovered_from_backup", false)), "follow-up load explicitly reports recovery from the backup sidecar")
+	var boundary_b_backup_recovery: Dictionary = boundary_b_backup_load.get("backup_recovery", {})
+	_expect(str(boundary_b_backup_recovery.get("phase", "")) == "backup_promoted", "follow-up load reports the verified backup promotion phase")
+	var boundary_b_corrupt_archive: String = str(boundary_b_backup_recovery.get("archive_path", ""))
+	_expect(not boundary_b_corrupt_archive.is_empty() and FileAccess.file_exists(boundary_b_corrupt_archive), "corrupt follow-up primary is preserved in its diagnostic archive")
+	if not boundary_b_corrupt_archive.is_empty() and FileAccess.file_exists(boundary_b_corrupt_archive):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(boundary_b_corrupt_archive))
+
 
 	# Boundary C: new primary was promoted, but the old primary remains staged.
 	_expect(_write_text_fixture(boundary_path, boundary_new_text), "write-boundary C promotes the new primary snapshot")
@@ -469,6 +578,74 @@ func _run() -> void:
 		var boundary_cleanup_path: String = boundary_path + suffix
 		if FileAccess.file_exists(boundary_cleanup_path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(boundary_cleanup_path))
+
+
+	# Directly exercise promote_backup() rename failure after the corrupt Primary is archived.
+	# The first case must roll the original artifact back; the second must report recovery_required
+	# and preserve the archive when that rollback also fails.
+	var backup_promotion_path: String = "user://tests/production_surface_world_backup_promotion_rollback_run697.save"
+	var backup_promotion_validator: Callable = Callable(world, "_validate_saved_payload_for_store")
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var stale_backup_promotion_path: String = backup_promotion_path + suffix
+		if FileAccess.file_exists(stale_backup_promotion_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(stale_backup_promotion_path))
+	var backup_promotion_first: Dictionary = world.call("save_game", backup_promotion_path)
+	_expect(bool(backup_promotion_first.get("ok", false)), "backup-promotion rollback fixture writes its first valid generation")
+	world.player.global_position += Vector3(3.0, 0.0, 0.0)
+	var backup_promotion_second: Dictionary = world.call("save_game", backup_promotion_path)
+	_expect(bool(backup_promotion_second.get("ok", false)) and FileAccess.file_exists(backup_promotion_path + ".bak"), "backup-promotion rollback fixture creates a verified backup")
+	_expect(_write_text_fixture(backup_promotion_path, "{ invalid primary before backup promotion"), "backup-promotion rollback fixture corrupts only the primary")
+	_backup_promotion_target = ProjectSettings.globalize_path(backup_promotion_path)
+	_backup_promotion_fail_rollback = false
+	_backup_promotion_failure_seen = false
+	var backup_promotion_rollback_report: Dictionary = SaveStoreScript.promote_backup(backup_promotion_path, backup_promotion_validator, Callable(self, "_rename_fail_backup_promotion"))
+	var backup_promotion_archive: String = str(backup_promotion_rollback_report.get("archive_path", ""))
+	_expect(not bool(backup_promotion_rollback_report.get("ok", false)) and str(backup_promotion_rollback_report.get("phase", "")) == "backup_promote", "backup promotion failure is reported after corrupt-primary archival")
+	_expect(int(backup_promotion_rollback_report.get("error", OK)) != OK and not bool(backup_promotion_rollback_report.get("recovery_required", true)), "successful corrupt-primary rollback reports promotion error without an outstanding recovery barrier")
+	_expect(int(backup_promotion_rollback_report.get("rollback_error", ERR_UNAVAILABLE)) == OK, "successful corrupt-primary rollback reports an OK rollback result")
+	_expect(FileAccess.file_exists(backup_promotion_path) and FileAccess.get_file_as_string(backup_promotion_path) == "{ invalid primary before backup promotion", "successful rollback restores the exact corrupt primary bytes")
+	_expect(not backup_promotion_archive.is_empty() and not FileAccess.file_exists(backup_promotion_archive), "successful rollback consumes the temporary diagnostic archive back into Primary")
+	_expect(FileAccess.file_exists(backup_promotion_path + ".bak") and not FileAccess.file_exists(backup_promotion_path + ".restore.tmp"), "failed promotion preserves the valid backup and cleans the restore temp")
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var rollback_cleanup_path: String = backup_promotion_path + suffix
+		if FileAccess.file_exists(rollback_cleanup_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(rollback_cleanup_path))
+
+	var backup_double_failure_path: String = "user://tests/production_surface_world_backup_promotion_double_failure_run697.save"
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var stale_double_failure_path: String = backup_double_failure_path + suffix
+		if FileAccess.file_exists(stale_double_failure_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(stale_double_failure_path))
+	var double_failure_first: Dictionary = world.call("save_game", backup_double_failure_path)
+	_expect(bool(double_failure_first.get("ok", false)), "double-failure fixture writes its first valid generation")
+	world.player.global_position += Vector3(3.0, 0.0, 0.0)
+	var double_failure_second: Dictionary = world.call("save_game", backup_double_failure_path)
+	_expect(bool(double_failure_second.get("ok", false)) and FileAccess.file_exists(backup_double_failure_path + ".bak"), "double-failure fixture creates a verified backup")
+	_expect(_write_text_fixture(backup_double_failure_path, "{ invalid primary before double failure"), "double-failure fixture corrupts only the primary")
+	_backup_promotion_target = ProjectSettings.globalize_path(backup_double_failure_path)
+	_backup_promotion_fail_rollback = true
+	_backup_promotion_failure_seen = false
+	var backup_double_failure_report: Dictionary = SaveStoreScript.promote_backup(backup_double_failure_path, backup_promotion_validator, Callable(self, "_rename_fail_backup_promotion"))
+	var backup_double_failure_archive: String = str(backup_double_failure_report.get("archive_path", ""))
+	_expect(not bool(backup_double_failure_report.get("ok", false)) and str(backup_double_failure_report.get("phase", "")) == "backup_promote", "double failure reports the backup-promotion failure")
+	_expect(bool(backup_double_failure_report.get("recovery_required", false)) and int(backup_double_failure_report.get("rollback_error", OK)) != OK, "double failure exposes the failed rollback and retains recovery_required")
+	_expect(not FileAccess.file_exists(backup_double_failure_path) and not backup_double_failure_archive.is_empty() and FileAccess.file_exists(backup_double_failure_archive), "double failure preserves the archived corrupt primary while Primary remains absent")
+	_expect(FileAccess.file_exists(backup_double_failure_path + ".bak") and not FileAccess.file_exists(backup_double_failure_path + ".restore.tmp"), "double failure preserves the validated backup and removes the failed restore temp")
+	_backup_promotion_fail_rollback = false
+	_backup_promotion_failure_seen = false
+	var backup_double_failure_retry: Dictionary = SaveStoreScript.promote_backup(backup_double_failure_path, backup_promotion_validator)
+	_expect(bool(backup_double_failure_retry.get("ok", false)) and str(backup_double_failure_retry.get("phase", "")) == "backup_promoted", "retry promotes the validated backup after the injected rollback obstruction is removed")
+	var backup_double_failure_verified: Dictionary = SaveStoreScript.read_valid_file(backup_double_failure_path, backup_promotion_validator)
+	_expect(bool(backup_double_failure_verified.get("ok", false)) and FileAccess.file_exists(backup_double_failure_archive), "retry restores a valid Primary without deleting the preserved corrupt archive")
+	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
+		var double_failure_cleanup_path: String = backup_double_failure_path + suffix
+		if FileAccess.file_exists(double_failure_cleanup_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(double_failure_cleanup_path))
+	if not backup_double_failure_archive.is_empty() and FileAccess.file_exists(backup_double_failure_archive):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(backup_double_failure_archive))
+	_backup_promotion_target = ""
+	_backup_promotion_fail_rollback = false
+	_backup_promotion_failure_seen = false
 
 	var restart_path: String = "user://tests/production_surface_world_fresh_process_run670.save"
 	var project_root: String = ProjectSettings.globalize_path("res://")
@@ -617,6 +794,15 @@ func _write_text_fixture(path: String, value: String) -> bool:
 	var write_error: int = file.get_error()
 	file.close()
 	return write_error == OK
+
+
+func _rename_fail_backup_promotion(source_path: String, destination_path: String) -> int:
+	if destination_path == _backup_promotion_target and source_path == _backup_promotion_target + ".restore.tmp" and not _backup_promotion_failure_seen:
+		_backup_promotion_failure_seen = true
+		return ERR_CANT_CREATE
+	if _backup_promotion_fail_rollback and destination_path == _backup_promotion_target and source_path.contains(".corrupt."):
+		return ERR_CANT_CREATE
+	return DirAccess.rename_absolute(source_path, destination_path)
 
 func _expect(condition: bool, message: String) -> void:
 	if condition:
