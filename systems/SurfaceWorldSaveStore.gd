@@ -344,12 +344,32 @@ static func _is_integer_value(value: Variant) -> bool:
 	if not (value is int or value is float):
 		return false
 	var numeric: float = float(value)
-	return is_finite(numeric) and floorf(numeric) == numeric
+	return is_finite(numeric) and floorf(numeric) == numeric and absf(numeric) <= 9007199254740991.0
 
 
 static func _canonical_payload_text(payload: Dictionary) -> String:
-	# Sorted keys and full precision make the digest stable across JSON parse/re-encode.
-	return JSON.stringify(payload, "", true, true)
+	# JSON has one numeric type. Normalize only exactly integral, safely representable
+	# floats so a JSON parse/re-encode boundary hashes the same as the legacy integer form.
+	return JSON.stringify(_normalize_json_number_types(payload), "", true, true)
+
+
+static func _normalize_json_number_types(value: Variant) -> Variant:
+	if value is float:
+		var numeric_value: float = float(value)
+		if is_finite(numeric_value) and floorf(numeric_value) == numeric_value and absf(numeric_value) <= 9007199254740991.0:
+			return int(numeric_value)
+		return numeric_value
+	if value is Dictionary:
+		var normalized_dictionary: Dictionary = {}
+		for key in value.keys():
+			normalized_dictionary[key] = _normalize_json_number_types(value[key])
+		return normalized_dictionary
+	if value is Array:
+		var normalized_array: Array = []
+		for item in value:
+			normalized_array.append(_normalize_json_number_types(item))
+		return normalized_array
+	return value
 
 
 static func _has_symlink_in_save_family(path: String) -> bool:
