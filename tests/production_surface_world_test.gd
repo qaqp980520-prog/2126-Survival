@@ -161,6 +161,13 @@ func _run() -> void:
 	if diagnostic_parse_error == OK:
 		var diagnostic_payload: Dictionary = diagnostic_parser.data.get("payload", {})
 		var canonical_after: String = SaveStoreScript._canonical_payload_text(diagnostic_payload)
+		var normalized_before: String = JSON.stringify(_normalize_integral_json_numbers(prepared_save_payload), "", true, true)
+		var normalized_after: String = JSON.stringify(_normalize_integral_json_numbers(diagnostic_payload), "", true, true)
+		_expect(normalized_before == normalized_after, "integral JSON numbers normalize to identical canonical text across the encode/parse boundary")
+		var normalized_sha: String = normalized_before.sha256_text()
+		print("SAVE_CANONICAL_NORMALIZED engine=", Engine.get_version_info().get("string", "unknown"), " sha=", normalized_sha, " before_len=", normalized_before.length(), " after_len=", normalized_after.length())
+		if int(Engine.get_version_info().get("minor", 0)) >= 8:
+			_expect(normalized_sha == "5b836c4266ba0470744ccdbb46d8a66aba88739dc0cf5052af4fcc56dac1fd14", "Godot 4.8 normalized canonical payload preserves the exact Godot 4.3 legacy fixture checksum")
 		var first_difference: int = -1
 		var shared_length: int = mini(canonical_before.length(), canonical_after.length())
 		for difference_index in range(shared_length):
@@ -913,3 +920,21 @@ func _finish(exit_code: int) -> void:
 		for failure in failures:
 			push_error("FAILED: " + failure)
 		quit(1)
+
+func _normalize_integral_json_numbers(value: Variant) -> Variant:
+	if value is float:
+		var numeric_value: float = float(value)
+		if is_finite(numeric_value) and floor(numeric_value) == numeric_value and abs(numeric_value) <= 9007199254740991.0:
+			return int(numeric_value)
+		return numeric_value
+	if value is Dictionary:
+		var normalized_dictionary: Dictionary = {}
+		for key in value.keys():
+			normalized_dictionary[key] = _normalize_integral_json_numbers(value[key])
+		return normalized_dictionary
+	if value is Array:
+		var normalized_array: Array = []
+		for item in value:
+			normalized_array.append(_normalize_integral_json_numbers(item))
+		return normalized_array
+	return value
