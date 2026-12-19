@@ -144,6 +144,17 @@ func _run() -> void:
 	# envelope serialization with the payload after the same JSON parse boundary
 	# used by read_valid_file()/decode_envelope(). This is diagnostic only; it
 	# deliberately does not alter checksum or save-format semantics.
+	var spatial_round_trip_fixture: Dictionary = {
+		"player_position": [0.9555555582046509, -0.3333333432674408, 12.25],
+		"surface_return_position": [1.5, 2.0, 7.5],
+		"non_spatial_precision_probe": 0.12345678901234566
+	}
+	var spatial_fixture_before: String = SaveStoreScript._canonical_payload_text(spatial_round_trip_fixture)
+	var spatial_fixture_json: String = JSON.stringify(spatial_round_trip_fixture, "", true, true)
+	var spatial_fixture_parsed: Variant = JSON.parse_string(spatial_fixture_json)
+	var spatial_fixture_after: String = SaveStoreScript._canonical_payload_text(spatial_fixture_parsed)
+	_expect(spatial_fixture_before == spatial_fixture_after, "spatial Vector3 component canonicalization is stable across JSON round-trip")
+	_expect(spatial_fixture_before.contains("0.12345678901234566"), "spatial canonicalization preserves unrelated non-spatial float precision")
 	var canonical_before: String = SaveStoreScript._canonical_payload_text(prepared_save_payload)
 	var diagnostic_envelope: Dictionary = SaveStoreScript.build_envelope(prepared_save_payload, 1700000000)
 	var diagnostic_text: String = SaveStoreScript.encode_envelope(diagnostic_envelope)
