@@ -833,7 +833,7 @@ func _legacy_canonical_json(value: Variant, negative_mode: int) -> String:
 		var array_parts: PackedStringArray = PackedStringArray()
 		for item in value:
 			array_parts.append(_legacy_canonical_json(item, negative_mode))
-		return "[" + array_parts.join(",") + "]"
+		return "[" + ",".join(array_parts) + "]"
 	match value_type:
 		TYPE_NIL:
 			return "null"
@@ -867,7 +867,7 @@ func _legacy_canonical_json(value: Variant, negative_mode: int) -> String:
 			var dictionary_parts: PackedStringArray = PackedStringArray()
 			for key in keys:
 				dictionary_parts.append(JSON.stringify(str(key), "", true, true) + ":" + _legacy_canonical_json(value[key], negative_mode))
-			return "{" + dictionary_parts.join(",") + "}"
+			return "{" + ",".join(dictionary_parts) + "}"
 		_:
 			return JSON.stringify(value, "", true, true)
 
