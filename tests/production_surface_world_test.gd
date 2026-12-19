@@ -134,6 +134,38 @@ func _run() -> void:
 	var prepared_save_result: Dictionary = world.call("_prepare_structured_save_payload", structured_save_result)
 	_expect(bool(prepared_save_result.get("ok", false)) and not bool(prepared_save_result.get("recovery_required", true)), "healthy structured snapshot passes side-effect-free save preflight")
 	var prepared_save_payload: Dictionary = prepared_save_result.get("data", {})
+	# Cross-version checksum diagnostic: compare the exact canonical payload before
+	# envelope serialization with the payload after the same JSON parse boundary
+	# used by read_valid_file()/decode_envelope(). This is diagnostic only; it
+	# deliberately does not alter checksum or save-format semantics.
+	var canonical_before: String = SaveStoreScript._canonical_payload_text(prepared_save_payload)
+	var diagnostic_envelope: Dictionary = SaveStoreScript.build_envelope(prepared_save_payload, 1700000000)
+	var diagnostic_text: String = SaveStoreScript.encode_envelope(diagnostic_envelope)
+	var diagnostic_parser := JSON.new()
+	var diagnostic_parse_error: int = diagnostic_parser.parse(diagnostic_text)
+	_expect(diagnostic_parse_error == OK, "checksum diagnostic envelope parses")
+	if diagnostic_parse_error == OK:
+		var diagnostic_payload: Dictionary = diagnostic_parser.data.get("payload", {})
+		var canonical_after: String = SaveStoreScript._canonical_payload_text(diagnostic_payload)
+		var first_difference: int = -1
+		var shared_length: int = mini(canonical_before.length(), canonical_after.length())
+		for difference_index in range(shared_length):
+			if canonical_before[difference_index] != canonical_after[difference_index]:
+				first_difference = difference_index
+				break
+		if first_difference == -1 and canonical_before.length() != canonical_after.length():
+			first_difference = shared_length
+		print("SAVE_CANONICAL_DIAG engine=", Engine.get_version_info().get("string", "unknown"),
+			" before_len=", canonical_before.length(),
+			" after_len=", canonical_after.length(),
+			" before_sha=", canonical_before.sha256_text(),
+			" after_sha=", canonical_after.sha256_text(),
+			" first_difference=", first_difference,
+			" decode=", SaveStoreScript.decode_envelope(diagnostic_text).get("reason", "ok"))
+		if first_difference >= 0:
+			var context_start: int = maxi(0, first_difference - 48)
+			print("SAVE_CANONICAL_DIAG before_segment=", canonical_before.substr(context_start, 112))
+			print("SAVE_CANONICAL_DIAG after_segment=", canonical_after.substr(context_start, 112))
 	var json_roundtrip_payload: Variant = JSON.parse_string(JSON.stringify(structured_save_payload))
 	var json_roundtrip_snapshot: Dictionary = structured_save_result.duplicate(true)
 	json_roundtrip_snapshot["data"] = json_roundtrip_payload
@@ -779,6 +811,7 @@ func _run() -> void:
 		if FileAccess.file_exists(restart_cleanup_path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(restart_cleanup_path))
 	_finish(0 if failures.is_empty() else 1)
+
 
 func _inventory_count(item_id: String) -> int:
 	var payload: Dictionary = world.inventory_bridge.call("serialize_inventory")
