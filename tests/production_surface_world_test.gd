@@ -13,6 +13,12 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	_probe_json_float_round_trip("plain_float", 0.9555555582046509)
+	var probe_vector: Vector3 = Vector3(0.0, 0.9555555582046509, 0.0)
+	_probe_json_float_round_trip("vector3_component", probe_vector.y)
+	var probe_array: Array = [probe_vector.y]
+	_probe_json_float_round_trip("copied_array_element", probe_array[0])
+	_probe_json_float_round_trip("typed_float_reconstruction", float(probe_array[0]))
 	world = WorldScene.instantiate() as Node3D
 	_expect(world != null, "surface world scene instantiates")
 	if world == null:
@@ -818,6 +824,14 @@ func _run() -> void:
 		if FileAccess.file_exists(restart_cleanup_path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(restart_cleanup_path))
 	_finish(0 if failures.is_empty() else 1)
+
+func _probe_json_float_round_trip(label: String, value: Variant) -> void:
+	var source: Dictionary = {"value": value}
+	var before_text: String = JSON.stringify(source, "", true, true)
+	var parsed: Variant = JSON.parse_string(before_text)
+	var after_text: String = JSON.stringify(parsed, "", true, true)
+	var parsed_value: Variant = parsed.get("value") if parsed is Dictionary else null
+	print("SAVE_FLOAT_PROBE|", label, "|source_type=", type_string(typeof(value)), "|parsed_type=", type_string(typeof(parsed_value)), "|before=", before_text, "|after=", after_text, "|equal=", before_text == after_text)
 
 func _inventory_count(item_id: String) -> int:
 	var payload: Dictionary = world.inventory_bridge.call("serialize_inventory")
