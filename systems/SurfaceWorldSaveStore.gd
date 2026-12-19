@@ -362,7 +362,11 @@ static func _normalize_json_number_types(value: Variant) -> Variant:
 	if value is Dictionary:
 		var normalized_dictionary: Dictionary = {}
 		for key in value.keys():
-			normalized_dictionary[key] = _normalize_json_number_types(value[key])
+			var child: Variant = value[key]
+			if str(key) == "player_position" or str(key) == "surface_return_position":
+				normalized_dictionary[key] = _normalize_spatial_position_components(child)
+			else:
+				normalized_dictionary[key] = _normalize_json_number_types(child)
 		return normalized_dictionary
 	if value is Array:
 		var normalized_array: Array = []
@@ -370,6 +374,21 @@ static func _normalize_json_number_types(value: Variant) -> Variant:
 			normalized_array.append(_normalize_json_number_types(item))
 		return normalized_array
 	return value
+
+
+static func _normalize_spatial_position_components(value: Variant) -> Variant:
+	if not (value is Array) or value.size() != 3:
+		return _normalize_json_number_types(value)
+	var normalized_position: Array = []
+	for component in value:
+		if component is float and is_finite(float(component)):
+			# Spatial coordinates originate in Vector3 (single-precision components).
+			# Re-projecting through Vector3 recovers the same representable component
+			# after JSON parsing without rounding unrelated payload floats.
+			normalized_position.append(float(Vector3(float(component), 0.0, 0.0).x))
+		else:
+			normalized_position.append(_normalize_json_number_types(component))
+	return normalized_position
 
 
 static func _has_symlink_in_save_family(path: String) -> bool:
