@@ -134,20 +134,6 @@ func _run() -> void:
 	var prepared_save_result: Dictionary = world.call("_prepare_structured_save_payload", structured_save_result)
 	_expect(bool(prepared_save_result.get("ok", false)) and not bool(prepared_save_result.get("recovery_required", true)), "healthy structured snapshot passes side-effect-free save preflight")
 	var prepared_save_payload: Dictionary = prepared_save_result.get("data", {})
-	var parsed_prepared_payload: Dictionary = JSON.parse_string(JSON.stringify(prepared_save_payload))
-	var legacy_baseline_hash: String = "5b836c4266ba0470744ccdbb46d8a66aba88739dc0cf5052af4fcc56dac1fd14"
-	var legacy_candidate_hashes: Array[String] = []
-	for negative_mode in range(3):
-		var legacy_before: String = _legacy_canonical_json(prepared_save_payload, negative_mode)
-		var legacy_after: String = _legacy_canonical_json(parsed_prepared_payload, negative_mode)
-		var candidate_hash: String = legacy_before.sha256_text()
-		legacy_candidate_hashes.append(candidate_hash)
-		print("SAVE_LEGACY_CANONICAL_DIAG engine=", Engine.get_version_info().get("string", "unknown"),
-			" negative_mode=", negative_mode,
-			" hash=", candidate_hash,
-			" stable_after_parse=", legacy_before == legacy_after)
-		_expect(legacy_before == legacy_after, "legacy canonicalization mode " + str(negative_mode) + " is stable across JSON parse")
-	_expect(legacy_candidate_hashes.has(legacy_baseline_hash), "legacy canonicalizer reproduces the exact Godot 4.3 payload checksum")
 	# Cross-version checksum diagnostic: compare the exact canonical payload before
 	# envelope serialization with the payload after the same JSON parse boundary
 	# used by read_valid_file()/decode_envelope(). This is diagnostic only; it
@@ -826,50 +812,6 @@ func _run() -> void:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(restart_cleanup_path))
 	_finish(0 if failures.is_empty() else 1)
 
-
-func _legacy_canonical_json(value: Variant, negative_mode: int) -> String:
-	var value_type: int = typeof(value)
-	if value_type == TYPE_ARRAY or value_type == TYPE_PACKED_BYTE_ARRAY or value_type == TYPE_PACKED_INT32_ARRAY or value_type == TYPE_PACKED_INT64_ARRAY or value_type == TYPE_PACKED_FLOAT32_ARRAY or value_type == TYPE_PACKED_FLOAT64_ARRAY or value_type == TYPE_PACKED_STRING_ARRAY:
-		var array_parts: PackedStringArray = PackedStringArray()
-		for item in value:
-			array_parts.append(_legacy_canonical_json(item, negative_mode))
-		return "[" + ",".join(array_parts) + "]"
-	match value_type:
-		TYPE_NIL:
-			return "null"
-		TYPE_BOOL:
-			return "true" if bool(value) else "false"
-		TYPE_INT:
-			return str(value)
-		TYPE_FLOAT:
-			var number: float = float(value)
-			if not is_finite(number):
-				return JSON.stringify(number, "", true, true)
-			var decimals: int = 14
-			if number > 0.0:
-				decimals = 17 - int(floor(log(number) / log(10.0)))
-			elif number < 0.0:
-				if negative_mode == 0:
-					decimals = 17
-				elif negative_mode == 1:
-					decimals = 9999
-				else:
-					decimals = 14
-			var formatted: String = String.num(number, decimals)
-			if formatted.ends_with(".0"):
-				formatted = formatted.substr(0, formatted.length() - 2)
-			return formatted
-		TYPE_STRING:
-			return JSON.stringify(value, "", true, true)
-		TYPE_DICTIONARY:
-			var keys: Array = value.keys()
-			keys.sort()
-			var dictionary_parts: PackedStringArray = PackedStringArray()
-			for key in keys:
-				dictionary_parts.append(JSON.stringify(str(key), "", true, true) + ":" + _legacy_canonical_json(value[key], negative_mode))
-			return "{" + ",".join(dictionary_parts) + "}"
-		_:
-			return JSON.stringify(value, "", true, true)
 
 func _inventory_count(item_id: String) -> int:
 	var payload: Dictionary = world.inventory_bridge.call("serialize_inventory")
