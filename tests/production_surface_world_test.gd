@@ -179,6 +179,26 @@ func _run() -> void:
 			var context_start: int = maxi(0, first_difference - 48)
 			print("SAVE_CANONICAL_DIAG before_segment=", canonical_before.substr(context_start, 112))
 			print("SAVE_CANONICAL_DIAG after_segment=", canonical_after.substr(context_start, 112))
+	var position_fixture_vector: Vector3 = Vector3(5.5, 0.9555555582046509, 8.199999809265137)
+	var position_fixture: Dictionary = {
+		"player_position": [position_fixture_vector.x, position_fixture_vector.y, position_fixture_vector.z]
+	}
+	var position_fixture_before: String = SaveStoreScript._canonical_payload_text(position_fixture)
+	var position_fixture_json: String = JSON.stringify(position_fixture, "", true, true)
+	var position_fixture_parsed: Variant = JSON.parse_string(position_fixture_json)
+	_expect(position_fixture_parsed is Dictionary, "player-position-only float fixture parses")
+	if position_fixture_parsed is Dictionary:
+		var position_fixture_after: String = SaveStoreScript._canonical_payload_text(position_fixture_parsed)
+		print("SAVE_FIELD_ISOLATION|player_position_only|before_sha=", position_fixture_before.sha256_text(), "|after_sha=", position_fixture_after.sha256_text(), "|equal=", position_fixture_before == position_fixture_after, "|before=", position_fixture_before, "|after=", position_fixture_after)
+	var payload_without_player_position: Dictionary = prepared_save_payload.duplicate(true)
+	payload_without_player_position.erase("player_position")
+	var without_position_before: String = SaveStoreScript._canonical_payload_text(payload_without_player_position)
+	var without_position_json: String = JSON.stringify(payload_without_player_position, "", true, true)
+	var without_position_parsed: Variant = JSON.parse_string(without_position_json)
+	_expect(without_position_parsed is Dictionary, "payload without player position parses")
+	if without_position_parsed is Dictionary:
+		var without_position_after: String = SaveStoreScript._canonical_payload_text(without_position_parsed)
+		print("SAVE_FIELD_ISOLATION|without_player_position|before_sha=", without_position_before.sha256_text(), "|after_sha=", without_position_after.sha256_text(), "|equal=", without_position_before == without_position_after)
 	var json_roundtrip_payload: Variant = JSON.parse_string(JSON.stringify(structured_save_payload))
 	var json_roundtrip_snapshot: Dictionary = structured_save_result.duplicate(true)
 	json_roundtrip_snapshot["data"] = json_roundtrip_payload
