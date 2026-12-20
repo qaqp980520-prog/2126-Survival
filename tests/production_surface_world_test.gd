@@ -831,7 +831,10 @@ func _probe_json_float_round_trip(label: String, value: Variant) -> void:
 	var parsed: Variant = JSON.parse_string(before_text)
 	var after_text: String = JSON.stringify(parsed, "", true, true)
 	var parsed_value: Variant = parsed.get("value") if parsed is Dictionary else null
-	print("SAVE_FLOAT_PROBE|", label, "|source_type=", type_string(typeof(value)), "|parsed_type=", type_string(typeof(parsed_value)), "|before=", before_text, "|after=", after_text, "|equal=", before_text == after_text)
+	var value_equal: bool = value == parsed_value
+	var encoded_source: PackedByteArray = var_to_bytes(value)
+	var encoded_parsed: PackedByteArray = var_to_bytes(parsed_value)
+	print("SAVE_FLOAT_PROBE|", label, "|source_type=", type_string(typeof(value)), "|parsed_type=", type_string(typeof(parsed_value)), "|value_equal=", value_equal, "|variant_bytes_equal=", encoded_source == encoded_parsed, "|source_bytes=", encoded_source.hex_encode(), "|parsed_bytes=", encoded_parsed.hex_encode(), "|before=", before_text, "|after=", after_text, "|text_equal=", before_text == after_text)
 
 func _inventory_count(item_id: String) -> int:
 	var payload: Dictionary = world.inventory_bridge.call("serialize_inventory")
