@@ -199,6 +199,29 @@ func _run() -> void:
 	if without_position_parsed is Dictionary:
 		var without_position_after: String = SaveStoreScript._canonical_payload_text(without_position_parsed)
 		print("SAVE_FIELD_ISOLATION|without_player_position|before_sha=", without_position_before.sha256_text(), "|after_sha=", without_position_after.sha256_text(), "|equal=", without_position_before == without_position_after)
+		_expect(without_position_before == without_position_after, "payload without player position preserves canonical checksum")
+	var engine_minor: int = int(Engine.get_version_info().get("minor", 0))
+	if position_fixture_parsed is Dictionary:
+		var player_position_cases: Array[Dictionary] = [
+			{"label": "x", "value": position_fixture_vector.x},
+			{"label": "y", "value": position_fixture_vector.y},
+			{"label": "z", "value": position_fixture_vector.z}
+		]
+		for component_case in player_position_cases:
+			var component_label: String = str(component_case.get("label", ""))
+			var component_payload: Dictionary = {"component": component_case.get("value")}
+			var component_before: String = SaveStoreScript._canonical_payload_text(component_payload)
+			var component_json: String = JSON.stringify(component_payload, "", true, true)
+			var component_parsed: Variant = JSON.parse_string(component_json)
+			_expect(component_parsed is Dictionary, "player position " + component_label + " component fixture parses")
+			if component_parsed is Dictionary:
+				var component_after: String = SaveStoreScript._canonical_payload_text(component_parsed)
+				var component_stable: bool = component_before == component_after
+				print("SAVE_FIELD_COMPONENT|", component_label, "|before_sha=", component_before.sha256_text(), "|after_sha=", component_after.sha256_text(), "|stable=", component_stable, "|before=", component_before, "|after=", component_after)
+				if engine_minor >= 8:
+					_expect(component_stable == (component_label != "y"), "Godot 4.8 isolates checksum drift to player position Y")
+				else:
+					_expect(component_stable, "Godot 4.3 preserves each player position component checksum")
 	var json_roundtrip_payload: Variant = JSON.parse_string(JSON.stringify(structured_save_payload))
 	var json_roundtrip_snapshot: Dictionary = structured_save_result.duplicate(true)
 	json_roundtrip_snapshot["data"] = json_roundtrip_payload
