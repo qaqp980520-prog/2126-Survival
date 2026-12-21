@@ -140,6 +140,17 @@ func _run() -> void:
 	var prepared_save_result: Dictionary = world.call("_prepare_structured_save_payload", structured_save_result)
 	_expect(bool(prepared_save_result.get("ok", false)) and not bool(prepared_save_result.get("recovery_required", true)), "healthy structured snapshot passes side-effect-free save preflight")
 	var prepared_save_payload: Dictionary = prepared_save_result.get("data", {})
+	# Trace the actual live player Vector3 through the production payload boundary.
+	# Keep this separate from the synthetic Vector3 probe above: this is the value
+	# serialize_stream_state_result() actually placed into player_position.
+	var live_position_payload: Variant = prepared_save_payload.get("player_position", null)
+	if live_position_payload is Array and live_position_payload.size() == 3:
+		var live_y: Variant = live_position_payload[1]
+		print("SAVE_PLAYER_POSITION_PROVENANCE engine=", Engine.get_version_info().get("string", "unknown"), " vector_bytes=", var_to_bytes(preflight_player_position).hex_encode(), " source_y_bytes=", var_to_bytes(preflight_player_position.y).hex_encode(), " payload_y_bytes=", var_to_bytes(live_y).hex_encode(), " source_y=", preflight_player_position.y, " payload_y=", live_y, " source_matches_payload=", preflight_player_position.y == live_y)
+		_probe_json_float_round_trip("live_player_global_position_y", preflight_player_position.y)
+		_probe_json_float_round_trip("prepared_payload_player_position_y", live_y)
+	else:
+		_expect(false, "prepared player_position retains exactly three source components for provenance diagnostics")
 	# Immutable capture from the successful Godot 4.3 lane in workflow 50732412994.
 	# This is a newly captured baseline, NOT the older historical checksum fixture.
 	var captured_fixture_path: String = "res://tests/fixtures/save_v1_surfaceworld_godot43_captured.json"
