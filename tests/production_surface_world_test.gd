@@ -156,6 +156,10 @@ func _run() -> void:
 		_expect(canonical_before == canonical_after, "production canonical checksum text is identical across the encode/parse boundary")
 		var canonical_sha: String = canonical_before.sha256_text()
 		print("SAVE_CANONICAL_NORMALIZED engine=", Engine.get_version_info().get("string", "unknown"), " sha=", canonical_sha, " before_len=", canonical_before.length(), " after_len=", canonical_after.length())
+		if int(Engine.get_version_info().get("minor", 0)) == 3:
+			print("SAVE_V1_CANONICAL_FIXTURE_BEGIN")
+			print(canonical_before)
+			print("SAVE_V1_CANONICAL_FIXTURE_END")
 		if int(Engine.get_version_info().get("minor", 0)) >= 8:
 			_expect(canonical_sha == "5b836c4266ba0470744ccdbb46d8a66aba88739dc0cf5052af4fcc56dac1fd14", "production canonical payload preserves the exact Godot 4.3 legacy fixture checksum")
 		var decoded_diagnostic: Dictionary = SaveStoreScript.decode_envelope(diagnostic_text)
@@ -222,6 +226,29 @@ func _run() -> void:
 					_expect(component_stable == (component_label != "y"), "Godot 4.8 isolates checksum drift to player position Y")
 				else:
 					_expect(component_stable, "Godot 4.3 preserves each player position component checksum")
+	# FORMAT_VERSION 1 dispatch and fail-closed regression fixtures.
+	# These fixtures deliberately use a small deterministic payload so they test
+	# envelope version policy independently of the live world-position float probe.
+	var dispatch_payload: Dictionary = {"schema_version": 1, "dispatch_probe": "legacy-v1"}
+	var dispatch_envelope: Dictionary = SaveStoreScript.build_envelope(dispatch_payload, 1700000000)
+	var dispatch_text: String = SaveStoreScript.encode_envelope(dispatch_envelope)
+	var dispatch_decoded: Dictionary = SaveStoreScript.decode_envelope(dispatch_text)
+	_expect(bool(dispatch_decoded.get("ok", false)), "FORMAT_VERSION 1 deterministic envelope remains readable")
+	_expect(str(dispatch_decoded.get("payload", {}).get("dispatch_probe", "")) == "legacy-v1", "FORMAT_VERSION 1 decoder preserves deterministic payload")
+	var unknown_version_envelope: Dictionary = dispatch_envelope.duplicate(true)
+	unknown_version_envelope["format_version"] = 2
+	var unknown_version_result: Dictionary = SaveStoreScript.decode_envelope(SaveStoreScript.encode_envelope(unknown_version_envelope))
+	_expect(not bool(unknown_version_result.get("ok", false)) and str(unknown_version_result.get("reason", "")) == "unsupported_format_version", "unknown save format version is rejected explicitly")
+	var fractional_version_envelope: Dictionary = dispatch_envelope.duplicate(true)
+	fractional_version_envelope["format_version"] = 1.5
+	var fractional_version_result: Dictionary = SaveStoreScript.decode_envelope(SaveStoreScript.encode_envelope(fractional_version_envelope))
+	_expect(not bool(fractional_version_result.get("ok", false)) and str(fractional_version_result.get("reason", "")) == "unsupported_format_version", "fractional save format version is rejected explicitly")
+	var tampered_envelope: Dictionary = dispatch_envelope.duplicate(true)
+	var tampered_payload: Dictionary = tampered_envelope.get("payload", {}).duplicate(true)
+	tampered_payload["dispatch_probe"] = "tampered-v1"
+	tampered_envelope["payload"] = tampered_payload
+	var tampered_result: Dictionary = SaveStoreScript.decode_envelope(SaveStoreScript.encode_envelope(tampered_envelope))
+	_expect(not bool(tampered_result.get("ok", false)) and str(tampered_result.get("reason", "")) == "payload_checksum_mismatch", "tampered FORMAT_VERSION 1 payload fails strict checksum verification")
 	var json_roundtrip_payload: Variant = JSON.parse_string(JSON.stringify(structured_save_payload))
 	var json_roundtrip_snapshot: Dictionary = structured_save_result.duplicate(true)
 	json_roundtrip_snapshot["data"] = json_roundtrip_payload
