@@ -156,6 +156,10 @@ func _run() -> void:
 		_expect(canonical_before == canonical_after, "production canonical checksum text is identical across the encode/parse boundary")
 		var canonical_sha: String = canonical_before.sha256_text()
 		print("SAVE_CANONICAL_NORMALIZED engine=", Engine.get_version_info().get("string", "unknown"), " sha=", canonical_sha, " before_len=", canonical_before.length(), " after_len=", canonical_after.length())
+		if int(Engine.get_version_info().get("minor", 0)) == 3:
+			print("SAVE_V1_CANONICAL_FIXTURE_BEGIN")
+			print(canonical_before)
+			print("SAVE_V1_CANONICAL_FIXTURE_END")
 		if int(Engine.get_version_info().get("minor", 0)) >= 8:
 			_expect(canonical_sha == "5b836c4266ba0470744ccdbb46d8a66aba88739dc0cf5052af4fcc56dac1fd14", "production canonical payload preserves the exact Godot 4.3 legacy fixture checksum")
 		var decoded_diagnostic: Dictionary = SaveStoreScript.decode_envelope(diagnostic_text)
