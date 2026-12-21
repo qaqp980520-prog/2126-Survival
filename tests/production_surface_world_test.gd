@@ -140,6 +140,22 @@ func _run() -> void:
 	var prepared_save_result: Dictionary = world.call("_prepare_structured_save_payload", structured_save_result)
 	_expect(bool(prepared_save_result.get("ok", false)) and not bool(prepared_save_result.get("recovery_required", true)), "healthy structured snapshot passes side-effect-free save preflight")
 	var prepared_save_payload: Dictionary = prepared_save_result.get("data", {})
+	# Immutable capture from the successful Godot 4.3 lane in workflow 50732412994.
+	# This is a newly captured baseline, NOT the older historical checksum fixture.
+	var captured_fixture_path: String = "res://tests/fixtures/save_v1_surfaceworld_godot43_captured.json"
+	var captured_fixture_file := FileAccess.open(captured_fixture_path, FileAccess.READ)
+	_expect(captured_fixture_file != null, "captured Godot 4.3 canonical fixture exists")
+	if captured_fixture_file != null:
+		var captured_fixture_text: String = captured_fixture_file.get_as_text()
+		captured_fixture_file.close()
+		_expect(captured_fixture_text.length() == 20314, "captured canonical fixture retains exact text length")
+		_expect(captured_fixture_text.sha256_text() == "83bec10fcc4970baf23f8193464bd3c9c7ff7e8b1c831dcbedcf1802e64216ae", "captured Godot 4.3 fixture retains its recorded SHA-256")
+		var captured_fixture_value: Variant = JSON.parse_string(captured_fixture_text)
+		_expect(captured_fixture_value is Dictionary, "captured Godot 4.3 fixture parses as a Dictionary")
+		if captured_fixture_value is Dictionary:
+			var captured_fixture_canonical: String = SaveStoreScript._canonical_payload_text(captured_fixture_value)
+			print("SAVE_CAPTURED_V43_FIXTURE engine=", Engine.get_version_info().get("string", "unknown"), " source_sha=83bec10fcc4970baf23f8193464bd3c9c7ff7e8b1c831dcbedcf1802e64216ae parsed_sha=", captured_fixture_canonical.sha256_text(), " equal=", captured_fixture_canonical == captured_fixture_text)
+			_expect(captured_fixture_canonical == captured_fixture_text, "captured Godot 4.3 fixture canonical text remains byte-stable after parse")
 	# Cross-version checksum diagnostic: compare the exact canonical payload before
 	# envelope serialization with the payload after the same JSON parse boundary
 	# used by read_valid_file()/decode_envelope(). This is diagnostic only; it
