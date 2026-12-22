@@ -149,6 +149,7 @@ func _run() -> void:
 		print("SAVE_PLAYER_POSITION_PROVENANCE engine=", Engine.get_version_info().get("string", "unknown"), " vector_bytes=", var_to_bytes(preflight_player_position).hex_encode(), " source_y_bytes=", var_to_bytes(preflight_player_position.y).hex_encode(), " payload_y_bytes=", var_to_bytes(live_y).hex_encode(), " source_y=", preflight_player_position.y, " payload_y=", live_y, " source_matches_payload=", preflight_player_position.y == live_y)
 		_probe_json_float_round_trip("live_player_global_position_y", preflight_player_position.y)
 		_probe_json_float_round_trip("prepared_payload_player_position_y", live_y)
+		_probe_vector3_json_round_trip_matrix()
 	else:
 		_expect(false, "prepared player_position retains exactly three source components for provenance diagnostics")
 	# Immutable capture from the successful Godot 4.3 lane in workflow 50732412994.
@@ -921,6 +922,32 @@ func _run() -> void:
 		if FileAccess.file_exists(restart_cleanup_path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(restart_cleanup_path))
 	_finish(0 if failures.is_empty() else 1)
+
+func _probe_vector3_json_round_trip_matrix() -> void:
+	# Diagnostic matrix only: preserve source Vector3 float32 components and
+	# compare canonical JSON before/after the same parse boundary used by SaveStore.
+	var vectors: Array[Vector3] = [
+		Vector3(0.1, -0.1, 0.3),
+		Vector3(5.5, 0.9555555582046509, 8.199999809265137),
+		Vector3(-123.4567, 16777216.0, 0.0000001),
+		Vector3(1.0 / 3.0, -1.0 / 3.0, 1000000.25)
+	]
+	for index in range(vectors.size()):
+		var vector_value: Vector3 = vectors[index]
+		var source_payload: Dictionary = {
+			"player_position": [vector_value.x, vector_value.y, vector_value.z]
+		}
+		var before_text: String = JSON.stringify(source_payload, "", true, true)
+		var parsed_payload: Variant = JSON.parse_string(before_text)
+		var after_text: String = JSON.stringify(parsed_payload, "", true, true)
+		var parsed_position: Variant = parsed_payload.get("player_position", null) if parsed_payload is Dictionary else null
+		var component_bytes: String = var_to_bytes(vector_value).hex_encode()
+		print("SAVE_FLOAT32_MATRIX|case=", index, "|engine=", Engine.get_version_info().get("string", "unknown"), "|vector_bytes=", component_bytes, "|before_sha=", before_text.sha256_text(), "|after_sha=", after_text.sha256_text(), "|equal=", before_text == after_text, "|parsed_array=", parsed_position)
+	var plain_control: Dictionary = {"value": 0.9555555582046508}
+	var plain_before: String = JSON.stringify(plain_control, "", true, true)
+	var plain_parsed: Variant = JSON.parse_string(plain_before)
+	var plain_after: String = JSON.stringify(plain_parsed, "", true, true)
+	print("SAVE_FLOAT32_MATRIX_CONTROL|plain_fraction|before_sha=", plain_before.sha256_text(), "|after_sha=", plain_after.sha256_text(), "|equal=", plain_before == plain_after)
 
 func _probe_json_float_round_trip(label: String, value: Variant) -> void:
 	var source: Dictionary = {"value": value}
