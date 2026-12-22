@@ -942,6 +942,31 @@ func _probe_vector3_json_round_trip_matrix() -> void:
 		var after_text: String = JSON.stringify(parsed_payload, "", true, true)
 		var parsed_position: Variant = parsed_payload.get("player_position", null) if parsed_payload is Dictionary else null
 		var component_bytes: String = var_to_bytes(vector_value).hex_encode()
+		var axis_names: Array[String] = ["x", "y", "z"]
+		if parsed_position is Array and parsed_position.size() == 3:
+			for axis in range(3):
+				var source_component: float = vector_value[axis]
+				var parsed_component: Variant = parsed_position[axis]
+				var source_token: String = JSON.stringify({"v": source_component}, "", true, true)
+				var parsed_token: String = JSON.stringify({"v": parsed_component}, "", true, true)
+				var reconstructed_component: float = float(parsed_component)
+				var reconstructed_vector_component: float = Vector3(reconstructed_component, 0.0, 0.0).x
+				var source_bytes: PackedByteArray = var_to_bytes(source_component)
+				var parsed_bytes: PackedByteArray = var_to_bytes(parsed_component)
+				var reconstructed_bytes: PackedByteArray = var_to_bytes(reconstructed_vector_component)
+				print("SAVE_FLOAT32_COMPONENT|case=", index,
+					"|axis=", axis_names[axis],
+					"|engine=", Engine.get_version_info().get("string", "unknown"),
+					"|source_token=", source_token,
+					"|parsed_token=", parsed_token,
+					"|source_value=", source_component,
+					"|parsed_value=", parsed_component,
+					"|value_equal=", source_component == parsed_component,
+					"|source_bytes=", source_bytes.hex_encode(),
+					"|parsed_bytes=", parsed_bytes.hex_encode(),
+					"|reconstructed_value=", reconstructed_vector_component,
+					"|reconstructed_bytes=", reconstructed_bytes.hex_encode(),
+					"|reconstructed_equal=", source_component == reconstructed_vector_component)
 		print("SAVE_FLOAT32_MATRIX|case=", index, "|engine=", Engine.get_version_info().get("string", "unknown"), "|vector_bytes=", component_bytes, "|before_sha=", before_text.sha256_text(), "|after_sha=", after_text.sha256_text(), "|equal=", before_text == after_text, "|parsed_array=", parsed_position)
 	var plain_control: Dictionary = {"value": 0.9555555582046508}
 	var plain_before: String = JSON.stringify(plain_control, "", true, true)
