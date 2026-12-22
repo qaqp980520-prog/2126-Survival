@@ -967,6 +967,7 @@ func _probe_vector3_json_round_trip_matrix() -> void:
 					"|reconstructed_value=", reconstructed_vector_component,
 					"|reconstructed_bytes=", reconstructed_bytes.hex_encode(),
 					"|reconstructed_equal=", source_component == reconstructed_vector_component)
+				_expect(reconstructed_bytes == source_bytes, "float32 reconstruction restores source bits for case " + str(index) + " axis " + axis_names[axis])
 		print("SAVE_FLOAT32_MATRIX|case=", index, "|engine=", Engine.get_version_info().get("string", "unknown"), "|vector_bytes=", component_bytes, "|before_sha=", before_text.sha256_text(), "|after_sha=", after_text.sha256_text(), "|equal=", before_text == after_text, "|parsed_array=", parsed_position)
 	var plain_control: Dictionary = {"value": 0.9555555582046508}
 	var plain_before: String = JSON.stringify(plain_control, "", true, true)
