@@ -566,6 +566,8 @@ func _run() -> void:
 	var diagnostic_apply_report: Dictionary = world.chunk_controller.call("get_last_world_object_restore_report") if world.chunk_controller.has_method("get_last_world_object_restore_report") else {}
 	var diagnostic_post_instance: int = diagnostic_post_crate.get_instance_id() if diagnostic_post_crate != null else 0
 	print("[CRATE_RESTORE_DIAG] stable_id=", diagnostic_stable_id, " chunk_id=", ORIGIN_CHUNK_ID,
+		" saved_player_position=", JSON.stringify(save_payload.get("player_position", [])),
+		" live_player_position_after_restore=", world.player.global_position,
 		" saved_record=", JSON.stringify(diagnostic_saved_record),
 		" pre_live=", JSON.stringify(diagnostic_pre_live), " pre_registry=", JSON.stringify(diagnostic_pre_registry),
 		" post_live=", JSON.stringify(diagnostic_post_live), " post_registry=", JSON.stringify(diagnostic_post_registry),
@@ -573,10 +575,15 @@ func _run() -> void:
 		" restore_ok=", diagnostic_restore_ok, " restore_report=", JSON.stringify(diagnostic_restore_report),
 		" apply_report=", JSON.stringify(diagnostic_apply_report))
 	_expect(diagnostic_restore_ok, "world restores the saved snapshot")
+	_expect(diagnostic_post_registry.get("state", {}).get("loot_remaining", -1) == 1, "save restore reapplies crate state to the world-object registry")
+	_expect(_inventory_count(item_id) == 1, "save restore rolls inventory back to the matching count")
+	_expect(bool(world.call("debug_move_player_to", near_crate, now + 5)), "test returns to the restored crate chunk after snapshot player-position restore")
+	await process_frame
+	await physics_frame
+	await physics_frame
 	var save_root: Node3D = world.chunk_controller.get_chunk_root(ORIGIN_CHUNK_ID)
 	var final_save_crate: Node = save_root.get_node_or_null("SalvageCrate") if save_root != null else null
-	_expect(final_save_crate != null and int(final_save_crate.get("loot_remaining")) == 1, "save restore reapplies crate state")
-	_expect(_inventory_count(item_id) == 1, "save restore rolls inventory back to the matching count")
+	_expect(final_save_crate != null and int(final_save_crate.get("loot_remaining")) == 1, "streamed-in crate reapplies the saved state after world restore")
 	var plots: Array[Node3D] = world.chunk_controller.get_loaded_crop_plots()
 	_expect(not plots.is_empty(), "surface world exposes loaded crop plots")
 	if not plots.is_empty():
@@ -585,7 +592,7 @@ func _run() -> void:
 		world.camera.look_at(plots[0].global_position + Vector3(0.0, 0.9, 0.0), Vector3.UP)
 		await physics_frame
 		await physics_frame
-		var crop_result: Dictionary = world.call("_interact_nearest_crop_plot", now + 5)
+		var crop_result: Dictionary = world.call("_interact_nearest_crop_plot", now + 6)
 		_expect(bool(crop_result.get("ok", false)), "E interaction plants or advances a crop")
 	var buttons: Dictionary = world.get("touch_buttons")
 	_expect(buttons.has("forward") and buttons.has("jump") and buttons.has("crop") and buttons.has("crate") and buttons.has("shaft"), "HUD exposes touch movement, mining and mine-shaft controls")
