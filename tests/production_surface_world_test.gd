@@ -592,7 +592,7 @@ func _run() -> void:
 		world.camera.look_at(plots[0].global_position + Vector3(0.0, 0.9, 0.0), Vector3.UP)
 		await physics_frame
 		await physics_frame
-		var crop_result: Dictionary = world.call("_interact_nearest_crop_plot", now + 5)
+		var crop_result: Dictionary = world.call("_interact_nearest_crop_plot", now + 6)
 		_expect(bool(crop_result.get("ok", false)), "E interaction plants or advances a crop")
 	var buttons: Dictionary = world.get("touch_buttons")
 	_expect(buttons.has("forward") and buttons.has("jump") and buttons.has("crop") and buttons.has("crate") and buttons.has("shaft"), "HUD exposes touch movement, mining and mine-shaft controls")
