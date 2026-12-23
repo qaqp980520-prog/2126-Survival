@@ -554,9 +554,9 @@ func _run() -> void:
 			diagnostic_saved_record = candidate_record.duplicate(true)
 			break
 	var diagnostic_registry: Node = world.get("object_state_registry") as Node
-	var diagnostic_pre_live: Dictionary = save_crate.call("get_world_object_state") if save_crate != null else {}
+	var diagnostic_pre_live: Dictionary = restored_crate.call("get_world_object_state") if restored_crate != null else {}
 	var diagnostic_pre_registry: Dictionary = diagnostic_registry.call("get_object_state", diagnostic_stable_id) if diagnostic_registry != null and not diagnostic_stable_id.is_empty() else {}
-	var diagnostic_pre_instance: int = save_crate.get_instance_id() if save_crate != null else 0
+	var diagnostic_pre_instance: int = restored_crate.get_instance_id() if restored_crate != null else 0
 	var diagnostic_restore_ok: bool = bool(world.call("restore_stream_state", save_payload, now + 4))
 	var diagnostic_post_root: Node3D = world.chunk_controller.get_chunk_root(ORIGIN_CHUNK_ID)
 	var diagnostic_post_crate: Node = diagnostic_post_root.get_node_or_null("SalvageCrate") if diagnostic_post_root != null else null
@@ -574,8 +574,8 @@ func _run() -> void:
 		" apply_report=", JSON.stringify(diagnostic_apply_report))
 	_expect(diagnostic_restore_ok, "world restores the saved snapshot")
 	var save_root: Node3D = world.chunk_controller.get_chunk_root(ORIGIN_CHUNK_ID)
-	var save_crate: Node = save_root.get_node_or_null("SalvageCrate") if save_root != null else null
-	_expect(save_crate != null and int(save_crate.get("loot_remaining")) == 1, "save restore reapplies crate state")
+	var restored_crate: Node = save_root.get_node_or_null("SalvageCrate") if save_root != null else null
+	_expect(restored_crate != null and int(restored_crate.get("loot_remaining")) == 1, "save restore reapplies crate state")
 	_expect(_inventory_count(item_id) == 1, "save restore rolls inventory back to the matching count")
 	var plots: Array[Node3D] = world.chunk_controller.get_loaded_crop_plots()
 	_expect(not plots.is_empty(), "surface world exposes loaded crop plots")
