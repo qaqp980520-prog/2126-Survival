@@ -574,8 +574,8 @@ func _run() -> void:
 		" apply_report=", JSON.stringify(diagnostic_apply_report))
 	_expect(diagnostic_restore_ok, "world restores the saved snapshot")
 	var save_root: Node3D = world.chunk_controller.get_chunk_root(ORIGIN_CHUNK_ID)
-	var restored_crate: Node = save_root.get_node_or_null("SalvageCrate") if save_root != null else null
-	_expect(restored_crate != null and int(restored_crate.get("loot_remaining")) == 1, "save restore reapplies crate state")
+	var final_save_crate: Node = save_root.get_node_or_null("SalvageCrate") if save_root != null else null
+	_expect(final_save_crate != null and int(final_save_crate.get("loot_remaining")) == 1, "save restore reapplies crate state")
 	_expect(_inventory_count(item_id) == 1, "save restore rolls inventory back to the matching count")
 	var plots: Array[Node3D] = world.chunk_controller.get_loaded_crop_plots()
 	_expect(not plots.is_empty(), "surface world exposes loaded crop plots")
