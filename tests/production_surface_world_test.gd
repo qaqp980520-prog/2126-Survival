@@ -541,7 +541,38 @@ func _run() -> void:
 	var second: Dictionary = world.call("_interact_nearest_world_prop", now + 3)
 	_expect(bool(second.get("ok", false)) and int(second.get("remaining", -1)) == 0, "reloaded crate grants its final unit")
 	_expect(_inventory_count(item_id) == 2, "second interaction increments inventory once")
-	_expect(bool(world.call("restore_stream_state", save_payload, now + 4)), "world restores the saved snapshot")
+	var diagnostic_saved_objects: Dictionary = save_payload.get("world_objects", {}).get("objects", {})
+	var diagnostic_stable_id: String = ""
+	var diagnostic_saved_record: Dictionary = {}
+	for stable_id_value in diagnostic_saved_objects.keys():
+		var candidate_record: Variant = diagnostic_saved_objects[stable_id_value]
+		if not (candidate_record is Dictionary) or str(candidate_record.get("chunk_id", "")) != ORIGIN_CHUNK_ID:
+			continue
+		var candidate_state: Variant = candidate_record.get("state", {})
+		if candidate_state is Dictionary and str(candidate_state.get("loot_item_id", "")) == item_id:
+			diagnostic_stable_id = str(stable_id_value)
+			diagnostic_saved_record = candidate_record.duplicate(true)
+			break
+	var diagnostic_registry: Node = world.get("object_state_registry") as Node
+	var diagnostic_pre_live: Dictionary = save_crate.call("get_world_object_state") if save_crate != null else {}
+	var diagnostic_pre_registry: Dictionary = diagnostic_registry.call("get_object_state", diagnostic_stable_id) if diagnostic_registry != null and not diagnostic_stable_id.is_empty() else {}
+	var diagnostic_pre_instance: int = save_crate.get_instance_id() if save_crate != null else 0
+	var diagnostic_restore_ok: bool = bool(world.call("restore_stream_state", save_payload, now + 4))
+	var diagnostic_post_root: Node3D = world.chunk_controller.get_chunk_root(ORIGIN_CHUNK_ID)
+	var diagnostic_post_crate: Node = diagnostic_post_root.get_node_or_null("SalvageCrate") if diagnostic_post_root != null else null
+	var diagnostic_post_live: Dictionary = diagnostic_post_crate.call("get_world_object_state") if diagnostic_post_crate != null else {}
+	var diagnostic_post_registry: Dictionary = diagnostic_registry.call("get_object_state", diagnostic_stable_id) if diagnostic_registry != null and not diagnostic_stable_id.is_empty() else {}
+	var diagnostic_restore_report: Dictionary = world.call("get_last_restore_report") if world.has_method("get_last_restore_report") else {}
+	var diagnostic_apply_report: Dictionary = world.chunk_controller.call("get_last_world_object_restore_report") if world.chunk_controller.has_method("get_last_world_object_restore_report") else {}
+	var diagnostic_post_instance: int = diagnostic_post_crate.get_instance_id() if diagnostic_post_crate != null else 0
+	print("[CRATE_RESTORE_DIAG] stable_id=", diagnostic_stable_id, " chunk_id=", ORIGIN_CHUNK_ID,
+		" saved_record=", JSON.stringify(diagnostic_saved_record),
+		" pre_live=", JSON.stringify(diagnostic_pre_live), " pre_registry=", JSON.stringify(diagnostic_pre_registry),
+		" post_live=", JSON.stringify(diagnostic_post_live), " post_registry=", JSON.stringify(diagnostic_post_registry),
+		" instance_before=", diagnostic_pre_instance, " instance_after=", diagnostic_post_instance,
+		" restore_ok=", diagnostic_restore_ok, " restore_report=", JSON.stringify(diagnostic_restore_report),
+		" apply_report=", JSON.stringify(diagnostic_apply_report))
+	_expect(diagnostic_restore_ok, "world restores the saved snapshot")
 	var save_root: Node3D = world.chunk_controller.get_chunk_root(ORIGIN_CHUNK_ID)
 	var save_crate: Node = save_root.get_node_or_null("SalvageCrate") if save_root != null else null
 	_expect(save_crate != null and int(save_crate.get("loot_remaining")) == 1, "save restore reapplies crate state")
