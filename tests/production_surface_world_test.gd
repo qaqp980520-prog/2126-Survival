@@ -168,6 +168,8 @@ func _run() -> void:
 			var captured_fixture_canonical: String = SaveStoreScript._canonical_payload_text(captured_fixture_value)
 			print("SAVE_CAPTURED_V43_FIXTURE engine=", Engine.get_version_info().get("string", "unknown"), " source_sha=83bec10fcc4970baf23f8193464bd3c9c7ff7e8b1c831dcbedcf1802e64216ae parsed_sha=", captured_fixture_canonical.sha256_text(), " equal=", captured_fixture_canonical == captured_fixture_text)
 			_expect(captured_fixture_canonical == captured_fixture_text, "captured Godot 4.3 fixture canonical text remains byte-stable after parse")
+			var fixture_candidate_text: String = SaveStoreScript._canonical_payload_text(_normalize_spatial_float32_candidate(captured_fixture_value))
+			_expect(fixture_candidate_text == captured_fixture_text, "spatial float32 candidate preserves captured v1 fixture text")
 	# Cross-version checksum diagnostic: compare the exact canonical payload before
 	# envelope serialization with the payload after the same JSON parse boundary
 	# used by read_valid_file()/decode_envelope(). This is diagnostic only; it
