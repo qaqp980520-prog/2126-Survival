@@ -180,6 +180,7 @@ func _run() -> void:
 	_expect(diagnostic_parse_error == OK, "checksum diagnostic envelope parses")
 	if diagnostic_parse_error == OK:
 		var diagnostic_payload: Dictionary = diagnostic_parser.data.get("payload", {})
+		_probe_spatial_float32_candidate(prepared_save_payload, diagnostic_payload)
 		var canonical_after: String = SaveStoreScript._canonical_payload_text(diagnostic_payload)
 		_expect(canonical_before == canonical_after, "production canonical checksum text is identical across the encode/parse boundary")
 		var canonical_sha: String = canonical_before.sha256_text()
@@ -1028,3 +1029,44 @@ func _finish(exit_code: int) -> void:
 		for failure in failures:
 			push_error("FAILED: " + failure)
 		quit(1)
+
+func _probe_spatial_float32_candidate(source_payload: Dictionary, parsed_payload: Dictionary) -> void:
+	var source_candidate: Dictionary = _normalize_spatial_float32_candidate(source_payload)
+	var parsed_candidate: Dictionary = _normalize_spatial_float32_candidate(parsed_payload)
+	var source_text: String = SaveStoreScript._canonical_payload_text(source_candidate)
+	var parsed_text: String = SaveStoreScript._canonical_payload_text(parsed_candidate)
+	_expect(source_text == parsed_text, "spatial float32 candidate canonical text is stable across JSON parse boundary")
+	print("SAVE_SPATIAL_FLOAT32_CANDIDATE|engine=", Engine.get_version_info().get("string", "unknown"),
+		"|before_sha=", source_text.sha256_text(),
+		"|after_sha=", parsed_text.sha256_text(),
+		"|equal=", source_text == parsed_text)
+	var unrelated_control: Dictionary = {"precision_control": 0.9555555582046508}
+	var unrelated_before: String = JSON.stringify(unrelated_control, "", true, true)
+	var unrelated_after: String = JSON.stringify(_normalize_spatial_float32_candidate(unrelated_control), "", true, true)
+	_expect(unrelated_before == unrelated_after, "spatial candidate leaves unrelated fractional precision unchanged")
+	var malformed_control: Dictionary = {
+		"player_position": [1.0, 2.0],
+		"surface_return_position": [1.0, "invalid", 3.0]
+	}
+	var malformed_before: String = JSON.stringify(malformed_control, "", true, true)
+	var malformed_after: String = JSON.stringify(_normalize_spatial_float32_candidate(malformed_control), "", true, true)
+	_expect(malformed_before == malformed_after, "spatial candidate does not repair malformed position arrays")
+
+func _normalize_spatial_float32_candidate(payload: Dictionary) -> Dictionary:
+	var normalized: Dictionary = payload.duplicate(true)
+	for field_name in ["player_position", "surface_return_position"]:
+		if not normalized.has(field_name):
+			continue
+		var components: Variant = normalized[field_name]
+		if not (components is Array) or components.size() != 3:
+			continue
+		var valid_components: bool = true
+		for component in components:
+			if not (component is int or component is float) or not is_finite(float(component)):
+				valid_components = false
+				break
+		if not valid_components:
+			continue
+		var position := Vector3(float(components[0]), float(components[1]), float(components[2]))
+		normalized[field_name] = [position.x, position.y, position.z]
+	return normalized
