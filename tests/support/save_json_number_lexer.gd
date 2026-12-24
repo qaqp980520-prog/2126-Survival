@@ -18,7 +18,7 @@ static func extract_number_lexemes(source: String) -> Dictionary:
 
 	while i < length:
 		var ch := source.substr(i, 1)
-		if ch == "\\"":
+		if ch == "\"":
 			var string_result := _scan_string(source, i)
 			if not bool(string_result.get("ok", false)):
 				return string_result
@@ -50,7 +50,7 @@ static func extract_number_lexemes(source: String) -> Dictionary:
 				return {"ok": false, "error": "invalid_literal_delimiter", "offset": i}
 			continue
 
-		if ch in ["{", "}", "[", "]", ":", ",", " ", "\\t", "\\r", "\\n"]:
+		if ch in ["{", "}", "[", "]", ":", ",", " ", "\t", "\r", "\n"]:
 			i += 1
 			continue
 		return {"ok": false, "error": "unexpected_character", "offset": i}
@@ -62,16 +62,16 @@ static func _scan_string(source: String, start: int) -> Dictionary:
 	var i := start + 1
 	while i < source.length():
 		var ch := source.substr(i, 1)
-		if ch == "\\""":
+		if ch == "\"":
 			return {"ok": true, "end": i + 1}
 		if ch.unicode_at(0) < 0x20:
 			return {"ok": false, "error": "unescaped_control_character", "offset": i}
-		if ch == "\\\\":
+		if ch == "\\":
 			i += 1
 			if i >= source.length():
 				return {"ok": false, "error": "unterminated_string", "offset": start}
 			var escaped := source.substr(i, 1)
-			if escaped in ["\\\"", "\\\\", "/", "b", "f", "n", "r", "t"]:
+			if escaped in ["\"", "\\", "/", "b", "f", "n", "r", "t"]:
 				i += 1
 				continue
 			if escaped == "u":
@@ -92,4 +92,4 @@ static func _is_hex_digit(ch: String) -> bool:
 
 
 static func _is_delimiter(ch: String) -> bool:
-	return ch in [",", "]", "}", " ", "\\t", "\\r", "\\n"]
+	return ch in [",", "]", "}", " ", "\t", "\r", "\n"]
