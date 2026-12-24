@@ -12,7 +12,7 @@ static func extract_number_lexemes(source: String) -> Dictionary:
 	var i := 0
 	var length := source.length()
 	var number_pattern := RegEx.new()
-	var compile_error := number_pattern.compile("^-?(0|[1-9][0-9]*)(\\\\.[0-9]+)?([eE][+-]?[0-9]+)?$")
+	var compile_error := number_pattern.compile("^-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$")
 	if compile_error != OK:
 		return {"ok": false, "error": "number_regex_compile"}
 
