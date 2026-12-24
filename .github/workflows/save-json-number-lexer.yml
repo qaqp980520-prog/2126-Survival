@@ -1,10 +1,12 @@
-name: Save JSON number lexer
+name: Save JSON lexical and structural validation
 
 on:
   pull_request:
     paths:
       - 'tests/support/save_json_number_lexer.gd'
       - 'tests/save_json_number_lexer_test.gd'
+      - 'tests/support/save_json_structure_validator.gd'
+      - 'tests/save_json_structure_validator_test.gd'
       - '.github/workflows/save-json-number-lexer.yml'
   workflow_dispatch:
 
@@ -12,8 +14,8 @@ permissions:
   contents: read
 
 jobs:
-  lexer:
-    name: Godot ${{ matrix.godot-version }} lexer regression
+  json-validation:
+    name: Godot ${{ matrix.godot-version }} JSON validation
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -31,3 +33,5 @@ jobs:
         run: godot --headless --path . --editor --quit
       - name: Run numeric lexeme regression
         run: godot --headless --path . --script res://tests/save_json_number_lexer_test.gd
+      - name: Run strict JSON structure regression
+        run: godot --headless --path . --script res://tests/save_json_structure_validator_test.gd
