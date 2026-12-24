@@ -176,8 +176,8 @@ func _run() -> void:
 	var diagnostic_envelope: Dictionary = SaveStoreScript.build_envelope(prepared_save_payload, 1700000000)
 	var diagnostic_text: String = SaveStoreScript.encode_envelope(diagnostic_envelope)
 	# Inspect the numeric lexeme still present in the encoded envelope before JSON.parse converts it to a Variant.
-	var raw_position_key_index: int = diagnostic_text.find("\\"player_position\\"")
-	var canonical_position_key_index: int = canonical_before.find("\\"player_position\\"")
+	var raw_position_key_index: int = diagnostic_text.find("\"player_position\"")
+	var canonical_position_key_index: int = canonical_before.find("\"player_position\"")
 	if raw_position_key_index >= 0 and canonical_position_key_index >= 0:
 		var raw_position_array_index: int = diagnostic_text.find("[", raw_position_key_index)
 		var canonical_position_array_index: int = canonical_before.find("[", canonical_position_key_index)
