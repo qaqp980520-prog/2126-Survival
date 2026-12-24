@@ -1,0 +1,33 @@
+name: Save JSON number lexer
+
+on:
+  pull_request:
+    paths:
+      - 'tests/support/save_json_number_lexer.gd'
+      - 'tests/save_json_number_lexer_test.gd'
+      - '.github/workflows/save-json-number-lexer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lexer:
+    name: Godot ${{ matrix.godot-version }} lexer regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        godot-version: ['4.3.0', '4.8.0']
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot
+        uses: chickensoft-games/setup-godot@v2.4.3
+        with:
+          version: ${{ matrix.godot-version }}
+          use-dotnet: false
+      - name: Import project
+        run: godot --headless --path . --editor --quit
+      - name: Run numeric lexeme regression
+        run: godot --headless --path . --script res://tests/save_json_number_lexer_test.gd
