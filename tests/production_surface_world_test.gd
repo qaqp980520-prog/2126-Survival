@@ -175,6 +175,28 @@ func _run() -> void:
 	var canonical_before: String = SaveStoreScript._canonical_payload_text(prepared_save_payload)
 	var diagnostic_envelope: Dictionary = SaveStoreScript.build_envelope(prepared_save_payload, 1700000000)
 	var diagnostic_text: String = SaveStoreScript.encode_envelope(diagnostic_envelope)
+	# Inspect the numeric lexeme still present in the encoded envelope before JSON.parse converts it to a Variant.
+	var raw_position_key_index: int = diagnostic_text.find("\"player_position\"")
+	var canonical_position_key_index: int = canonical_before.find("\"player_position\"")
+	if raw_position_key_index >= 0 and canonical_position_key_index >= 0:
+		var raw_position_array_index: int = diagnostic_text.find("[", raw_position_key_index)
+		var canonical_position_array_index: int = canonical_before.find("[", canonical_position_key_index)
+		if raw_position_array_index >= 0 and canonical_position_array_index >= 0:
+			var raw_x_comma: int = diagnostic_text.find(",", raw_position_array_index + 1)
+			var raw_y_comma: int = diagnostic_text.find(",", raw_x_comma + 1)
+			var canonical_x_comma: int = canonical_before.find(",", canonical_position_array_index + 1)
+			var canonical_y_comma: int = canonical_before.find(",", canonical_x_comma + 1)
+			if raw_x_comma >= 0 and raw_y_comma > raw_x_comma and canonical_x_comma >= 0 and canonical_y_comma > canonical_x_comma:
+				var raw_y_token: String = diagnostic_text.substr(raw_x_comma + 1, raw_y_comma - raw_x_comma - 1).strip_edges()
+				var canonical_y_token: String = canonical_before.substr(canonical_x_comma + 1, canonical_y_comma - canonical_x_comma - 1).strip_edges()
+				print("SAVE_RAW_PAYLOAD_TOKEN engine=", Engine.get_version_info().get("string", "unknown"), " raw_y=", raw_y_token, " canonical_y=", canonical_y_token)
+				_expect(raw_y_token == canonical_y_token, "encoded envelope preserves the exact player-position Y token used to build its checksum")
+			else:
+				_expect(false, "raw and canonical player-position Y tokens can be isolated")
+		else:
+			_expect(false, "raw and canonical player-position arrays can be located")
+	else:
+		_expect(false, "raw and canonical player-position keys can be located")
 	var diagnostic_parser := JSON.new()
 	var diagnostic_parse_error: int = diagnostic_parser.parse(diagnostic_text)
 	_expect(diagnostic_parse_error == OK, "checksum diagnostic envelope parses")
