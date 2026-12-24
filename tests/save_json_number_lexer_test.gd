@@ -5,6 +5,7 @@ const NumberLexer = preload("res://tests/support/save_json_number_lexer.gd")
 func _initialize() -> void:
 	var sample := "{\"label\":\"text 123 and \\\"quoted\\\"\",\"position\":[0.9555555582046509,-1.25e+3,0],\"valid\":true}"
 	var result: Dictionary = NumberLexer.extract_number_lexemes(sample)
+	print("LEXER_RESULT: ", result)
 	_expect(bool(result.get("ok", false)), "valid JSON lexical forms scan")
 	_expect(result.get("tokens", []) == ["0.9555555582046509", "-1.25e+3", "0"], "numeric lexemes retain exact source spelling and string digits are ignored")
 
