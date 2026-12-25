@@ -52,7 +52,7 @@ static func _parse_value(source: String, state: Dictionary, depth: int) -> Dicti
 		var end := pos + token.length()
 		if end < source.length():
 			var next_ch := source.substr(end, 1)
-			if next_ch in [".", "e", "E"]:
+			if next_ch in [".", "e", "E"] or ((token == "0" or token == "-0") and next_ch >= "0" and next_ch <= "9"):
 				return _error("malformed_number", pos)
 			if not _is_value_delimiter(next_ch):
 				return _error("invalid_number_delimiter", end)
