@@ -97,6 +97,7 @@ static func _parse_object(source: String, state: Dictionary, depth: int) -> Dict
 		_skip_ws(source, state)
 		if int(state.pos) < source.length() and source.substr(int(state.pos), 1) == "}":
 			return _error("trailing_comma", int(state.pos))
+	return _error("unexpected_end", int(state.pos))
 
 
 static func _parse_array(source: String, state: Dictionary, depth: int) -> Dictionary:
@@ -118,6 +119,7 @@ static func _parse_array(source: String, state: Dictionary, depth: int) -> Dicti
 		_skip_ws(source, state)
 		if int(state.pos) < source.length() and source.substr(int(state.pos), 1) == "]":
 			return _error("trailing_comma", int(state.pos))
+	return _error("unexpected_end", int(state.pos))
 
 
 static func _parse_literal(source: String, state: Dictionary, literal: String) -> Dictionary:
