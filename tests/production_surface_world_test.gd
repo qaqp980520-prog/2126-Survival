@@ -147,6 +147,9 @@ func _run() -> void:
 	if diagnostic_parse_error == OK:
 		var diagnostic_payload: Dictionary = diagnostic_parser.data.get("payload", {})
 		var canonical_after: String = SaveStoreScript._canonical_payload_text(diagnostic_payload)
+		print("SAVE_CANONICAL_RAW_BEGIN")
+		print(canonical_before)
+		print("SAVE_CANONICAL_RAW_END")
 		var first_difference: int = -1
 		var shared_length: int = mini(canonical_before.length(), canonical_after.length())
 		for difference_index in range(shared_length):
