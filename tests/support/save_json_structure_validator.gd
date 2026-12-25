@@ -50,8 +50,12 @@ static func _parse_value(source: String, state: Dictionary, depth: int) -> Dicti
 			return _error("malformed_number", pos)
 		var token := match.get_string()
 		var end := pos + token.length()
-		if end < source.length() and not _is_value_delimiter(source.substr(end, 1)):
-			return _error("invalid_number_delimiter", end)
+		if end < source.length():
+			var next_ch := source.substr(end, 1)
+			if next_ch in [".", "e", "E"]:
+				return _error("malformed_number", pos)
+			if not _is_value_delimiter(next_ch):
+				return _error("invalid_number_delimiter", end)
 		state.numbers.append(token)
 		state.pos = end
 		return {"ok": true}
