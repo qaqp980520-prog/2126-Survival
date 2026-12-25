@@ -29,10 +29,14 @@ func _initialize() -> void:
 	_expect_error("+1", "unexpected_character", "leading plus sign")
 	_expect_error("\"bad\\q\"", "invalid_string_escape", "invalid string escape")
 
+	var max_depth := "[".repeat(Validator.MAX_DEPTH) + "0" + "]".repeat(Validator.MAX_DEPTH)
+	_expect_ok(max_depth, "maximum nesting depth is accepted")
 	var deep := "[".repeat(Validator.MAX_DEPTH + 1) + "0" + "]".repeat(Validator.MAX_DEPTH + 1)
 	_expect_error(deep, "max_depth_exceeded", "nesting depth limit")
 	var huge := " ".repeat(Validator.MAX_SOURCE_BYTES + 1)
 	_expect_error(huge, "source_too_large", "input byte limit")
+	var multibyte_over := "\"" + "é".repeat(int(Validator.MAX_SOURCE_BYTES / 2)) + "\""
+	_expect_error(multibyte_over, "source_too_large", "UTF-8 byte limit counts multibyte text")
 
 	quit(0 if failures.is_empty() else 1)
 
