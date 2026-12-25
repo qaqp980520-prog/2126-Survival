@@ -7,6 +7,8 @@ on:
       - 'tests/save_json_number_lexer_test.gd'
       - 'tests/support/save_json_structure_validator.gd'
       - 'tests/save_json_structure_validator_test.gd'
+      - 'tests/save_json_captured_v1_fixture_test.gd'
+      - 'tests/fixtures/save_v1_surfaceworld_godot43_captured.json'
       - '.github/workflows/save-json-number-lexer.yml'
   workflow_dispatch:
 
@@ -35,3 +37,5 @@ jobs:
         run: godot --headless --path . --script res://tests/save_json_number_lexer_test.gd
       - name: Run strict JSON structure regression
         run: godot --headless --path . --script res://tests/save_json_structure_validator_test.gd
+      - name: Run captured v1 fixture validation
+        run: godot --headless --path . --script res://tests/save_json_captured_v1_fixture_test.gd
