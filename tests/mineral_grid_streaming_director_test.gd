@@ -302,7 +302,11 @@ func _test_async_request_is_rejected_during_pending_recovery() -> void:
 	assert(accepted_request_id > 0, "Async streaming is accepted after the recovery barrier clears")
 	assert(not is_instance_valid(retained_root_ref.get_ref()), "The obsolete retained root is released only after recovery clears")
 	assert(director.get_pending_recovery_root_count() == 0)
-	var completion: Dictionary = await director.async_sync_completed
+	var completion_reports: Array[Dictionary] = []
+	director.async_sync_completed.connect(func(_request_id: int, report: Dictionary) -> void: completion_reports.append(report), CONNECT_ONE_SHOT)
+	await director.async_sync_completed
+	assert(completion_reports.size() == 1, "The accepted request emits one completion report")
+	var completion: Dictionary = completion_reports[0]
 	assert(int(completion.get("request_id", -1)) == accepted_request_id, "The accepted request reports its own completion")
 	assert(bool(completion.get("success", false)), "The async request completes successfully after recovery")
 	assert(director.get_active_async_request_id() == -1)
