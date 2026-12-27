@@ -563,7 +563,7 @@ func _test_incomplete_chunk_load_rollback_is_reported_and_recoverable() -> void:
 	prop.name = "FaultProp"
 	prop.set("fail_apply_count", 2)
 	incoming.add_child(prop)
-	crop_controller.set("fail_restore_count", 1)
+	crop_controller.set("fail_restore_count", 2)
 
 	assert(not controller.load_chunk(chunk_id, incoming, now), "A world-object apply failure rejects the complete chunk load")
 	assert(incoming.get_parent() == null, "The rejected root remains caller-owned and detached")
@@ -580,6 +580,14 @@ func _test_incomplete_chunk_load_rollback_is_reported_and_recoverable() -> void:
 	assert(not controller.load_chunk("earth/blocked-during-recovery", blocked_root, now), "New chunk loads are blocked while participant recovery is pending")
 	assert(blocked_root.get_parent() == null)
 	blocked_root.free()
+
+	assert(not controller.recover_failed_chunk_load(), "A second consecutive crop restore failure keeps recovery pending")
+	assert(controller.has_pending_chunk_load_recovery(), "The Controller barrier remains active after a failed recovery retry")
+	var repeated_crop_report: Dictionary = controller.get_last_chunk_load_report()
+	var repeated_crop_details: Dictionary = repeated_crop_report.get("details", {})
+	assert(str(repeated_crop_report.get("phase", "")) == "recovery_incomplete")
+	assert(not bool(repeated_crop_details.get("crop_registry_ok", true)))
+	assert(crop_registry.to_save_dict() != crop_before, "The crop snapshot remains pending after the repeated failure")
 
 	assert(controller.recover_failed_chunk_load(), "A later recovery pass retries every failed participant")
 	assert(not controller.has_pending_chunk_load_recovery(), "Successful recovery clears the lifecycle barrier")
@@ -620,7 +628,7 @@ func _test_incomplete_mineral_registry_rollback_is_reported_and_recoverable() ->
 	vein.set("fail_apply_count", 1)
 	incoming.add_child(vein)
 	var vein_before: Dictionary = vein.call("to_save_dict")
-	registry.set("fail_rollback_count", 1)
+	registry.set("fail_rollback_count", 2)
 
 	assert(not controller.load_chunk("earth/mineral-registry-recovery", incoming, now), "An injected live mineral apply failure rejects the chunk")
 	assert(incoming.get_parent() == null, "The failed mineral candidate remains caller-owned")
@@ -632,6 +640,15 @@ func _test_incomplete_mineral_registry_rollback_is_reported_and_recoverable() ->
 	assert(not bool(report.get("rollback_complete", true)))
 	assert(not bool(details.get("mineral_registry_rollback_ok", true)))
 	assert(bool(details.get("mineral_registry_recovery_required", false)))
+	assert(not controller.recover_failed_chunk_load(), "A second consecutive live-node restore failure keeps Registry recovery pending")
+	assert(registry.call("has_pending_atomic_registration_recovery"))
+	assert(controller.has_pending_chunk_load_recovery())
+	assert(vein.call("to_save_dict") != vein_before, "The original live-node snapshot remains pending after the repeated failure")
+	var repeated_mineral_report: Dictionary = controller.get_last_chunk_load_report()
+	var repeated_mineral_details: Dictionary = repeated_mineral_report.get("details", {})
+	assert(str(repeated_mineral_report.get("phase", "")) == "recovery_incomplete")
+	assert(not bool(repeated_mineral_details.get("mineral_registry_ok", true)))
+
 	assert(controller.recover_failed_chunk_load(), "Controller recovery delegates to the pending Registry participant")
 	assert(not registry.call("has_pending_atomic_registration_recovery"))
 	assert(not controller.has_pending_chunk_load_recovery())
