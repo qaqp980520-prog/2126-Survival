@@ -9,6 +9,7 @@ const Director = preload("res://systems/MineralGridStreamingDirector.gd")
 class RecoveryReportingController extends "res://systems/MineralChunkController.gd":
 	var fail_next_load_with_recovery: bool = false
 	var recovery_pending: bool = false
+	var fail_recovery_count: int = 0
 	var last_load_report: Dictionary = {}
 
 	func load_chunk(chunk_id: String, chunk_root: Node3D, now_unix: int = -1) -> bool:
@@ -32,6 +33,16 @@ class RecoveryReportingController extends "res://systems/MineralChunkController.
 		return last_load_report.duplicate(true)
 
 	func recover_failed_chunk_load() -> bool:
+		if fail_recovery_count > 0:
+			fail_recovery_count -= 1
+			last_load_report = {
+				"success": false,
+				"phase": "recovery_incomplete",
+				"rollback_complete": false,
+				"recovery_required": true,
+				"details": {"crop_registry_ok": false}
+			}
+			return false
 		recovery_pending = false
 		last_load_report = {
 			"success": true,
@@ -229,7 +240,16 @@ func _test_controller_rollback_state_propagates_to_director_report() -> void:
 	assert(director.get_managed_chunk_ids() == previous, "The previous Director active set remains unchanged")
 	assert(controller.get_loaded_chunk_ids() == previous, "The previous Controller active set remains unchanged")
 
-	assert(director.recover_to_world_position(Vector3(21, 0, 1), 3002), "Explicit Director recovery retries Controller recovery before reconciling the window")
+	controller.set("fail_recovery_count", 1)
+	var retained_roots_before: Dictionary = director.get("_pending_recovery_roots").duplicate()
+	assert(not director.recover_to_world_position(Vector3(21, 0, 1), 3002), "A repeated Controller recovery failure keeps the Director blocked")
+	assert(controller.has_pending_chunk_load_recovery(), "The Controller still reports pending recovery")
+	assert(director.get_pending_recovery_root_count() == 1, "The candidate root remains retained after the failed retry")
+	assert(director.get("_pending_recovery_roots") == retained_roots_before, "The exact retained root and owner references remain unchanged")
+	assert(director.get_managed_chunk_ids() == previous, "The previous Director active set remains unchanged after the failed retry")
+	assert(controller.get_loaded_chunk_ids() == previous, "The previous Controller active set remains unchanged after the failed retry")
+
+	assert(director.recover_to_world_position(Vector3(21, 0, 1), 3003), "A later successful recovery releases the retained root and reconciles the window")
 	assert(director.get_pending_recovery_root_count() == 0, "The retained failed candidate is released only after Controller recovery succeeds")
 	assert(director.get_managed_chunk_ids().size() == 1)
 	assert(controller.get_loaded_chunk_ids() == director.get_managed_chunk_ids())
