@@ -74,6 +74,8 @@ func _run_tests() -> void:
 	await process_frame
 	await _test_controller_rollback_state_propagates_to_director_report()
 	await process_frame
+	await _test_async_request_is_rejected_during_pending_recovery()
+	await process_frame
 	print("Mineral grid streaming director tests passed.")
 	quit(0)
 
@@ -253,6 +255,60 @@ func _test_controller_rollback_state_propagates_to_director_report() -> void:
 	assert(director.get_pending_recovery_root_count() == 0, "The retained failed candidate is released only after Controller recovery succeeds")
 	assert(director.get_managed_chunk_ids().size() == 1)
 	assert(controller.get_loaded_chunk_ids() == director.get_managed_chunk_ids())
+	director.queue_free()
+	controller.queue_free()
+	registry.queue_free()
+	await process_frame
+
+
+func _test_async_request_is_rejected_during_pending_recovery() -> void:
+	var registry: Node = Registry.new()
+	var controller: Node3D = RecoveryReportingController.new()
+	var director: Node = Director.new()
+	root.add_child(registry)
+	root.add_child(controller)
+	root.add_child(director)
+	await process_frame
+	assert(controller.bind_registry(registry))
+	director.chunk_size_x = 10.0
+	director.chunk_size_z = 10.0
+	director.load_radius = 0
+	assert(director.bind_controller(controller))
+	assert(director.bind_chunk_factory(Callable(self, "_make_chunk")))
+
+	var retained_root := Node3D.new()
+	retained_root.name = "PendingRecoveryCandidate"
+	var retained_root_ref: WeakRef = weakref(retained_root)
+	var retained_entry := {"root": retained_root, "controller": controller}
+	director.set("_pending_recovery_roots", {"surface/chunk_99_99": retained_entry})
+	controller.set("recovery_pending", true)
+	var factory_count_before: int = _created_coordinates.size()
+	var managed_before: PackedStringArray = director.get_managed_chunk_ids()
+	var loaded_before: PackedStringArray = controller.get_loaded_chunk_ids()
+	var request_id: int = director.request_sync_to_world_position_async(Vector3(21, 0, 1), 4001, 1)
+	assert(request_id == -1, "An async streaming request is rejected while Controller recovery is pending")
+	assert(director.get_active_async_request_id() == -1, "A rejected request never becomes active")
+	assert(str(director.get_last_sync_report().get("phase", "")) == "controller_recovery_required")
+	assert(_created_coordinates.size() == factory_count_before, "The chunk factory is not invoked while recovery is pending")
+	assert(director.get_pending_recovery_root_count() == 1, "The retained recovery root remains registered")
+	assert(is_instance_valid(retained_root_ref.get_ref()), "The exact retained candidate remains alive")
+	assert(retained_root.get_parent() == null, "The retained candidate remains detached")
+	assert(director.get("_pending_recovery_roots") == {"surface/chunk_99_99": retained_entry}, "The retained root and Controller owner references remain unchanged")
+	assert(director.get_managed_chunk_ids() == managed_before, "The rejected request does not change Director ownership")
+	assert(controller.get_loaded_chunk_ids() == loaded_before, "The rejected request does not change Controller ownership")
+
+	controller.set("recovery_pending", false)
+	var accepted_request_id: int = director.request_sync_to_world_position_async(Vector3(21, 0, 1), 4002, 1)
+	assert(accepted_request_id > 0, "Async streaming is accepted after the recovery barrier clears")
+	assert(not is_instance_valid(retained_root_ref.get_ref()), "The obsolete retained root is released only after recovery clears")
+	assert(director.get_pending_recovery_root_count() == 0)
+	var completion: Dictionary = await director.async_sync_completed
+	assert(int(completion.get("request_id", -1)) == accepted_request_id, "The accepted request reports its own completion")
+	assert(bool(completion.get("success", false)), "The async request completes successfully after recovery")
+	assert(director.get_active_async_request_id() == -1)
+	assert(director.get_managed_chunk_ids().size() == 1)
+	assert(controller.get_loaded_chunk_ids() == director.get_managed_chunk_ids())
+
 	director.queue_free()
 	controller.queue_free()
 	registry.queue_free()
