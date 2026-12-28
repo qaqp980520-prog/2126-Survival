@@ -28,9 +28,10 @@ Close the Run 473 test-coverage gap by verifying that a `MineralChunkController.
 
 ## Validation
 
-- Static source/diff review: completed before push.
-- Godot 4.3 Dedicated and Full Compatibility Gate: pending exact-head CI at the final commit; do not infer success from previous PR runs.
-- Local Godot execution: unavailable in the authoring container; not claimed.
+- PR #442 exact HEAD `7670726a240e233d9ffa47ed5134b2d366a03b38` passed the Godot 4.3 Full Compatibility Gate: 553/553 steps, 0 failed, 0 skipped ([Run 46139515314](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46139515314)).
+- The descendant PR #443 exact HEAD `9ffe83ae579b28235c7f2297e143ce8445724942` passed the Godot 4.3 Full Compatibility Gate: 553/553 steps, 0 failed, 0 skipped ([Run 46201030231](https://github.com/qaqp980520-prog/2126-Survival/actions/runs/46201030231)). Its controller test retains and extends this M0.3.53 scenario with the M0.3.54 recovery-barrier retry, M0.3.55/56 collision-shape checks, and M0.3.57 PhysicsServer3D registration snapshots.
+- Three-way source comparison confirmed the #443 version is an extension of the #442 corner-cap scenario: the child adds barrier refresh and deeper physics-state checks; the parent assertions for exact body identity, collision activation, and successful retry are retained or strengthened.
+- Local Godot execution remains unavailable in the authoring container; no local engine pass is claimed.
 
 ## Limitations
 
