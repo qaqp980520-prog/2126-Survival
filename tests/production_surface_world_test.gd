@@ -165,9 +165,13 @@ func _run() -> void:
 	_expect(int(preflight_status_after.get("saved_crop_count", -1)) == int(preflight_status_before.get("saved_crop_count", -2)), "save preflight validation does not mutate the live Crop Registry")
 	var disk_save_path: String = "user://tests/production_surface_world_run654.save"
 	var disk_save_result: Dictionary = world.call("save_game", disk_save_path)
+	if not bool(disk_save_result.get("ok", false)):
+		print("SAVE_COORDINATOR_WRITE_RESULT: " + JSON.stringify(disk_save_result))
 	_expect(bool(disk_save_result.get("ok", false)), "production save coordinator writes a validated world envelope to user storage")
 	_expect(FileAccess.file_exists(disk_save_path), "production save coordinator creates the primary save file")
 	var disk_load_result: Dictionary = world.call("load_game", disk_save_path)
+	if not bool(disk_load_result.get("ok", false)):
+		print("SAVE_COORDINATOR_LOAD_RESULT: " + JSON.stringify(disk_load_result))
 	_expect(bool(disk_load_result.get("ok", false)), "production save coordinator validates and restores a saved world envelope")
 	_expect(int(disk_load_result.get("saved_at_unix", 0)) > 0, "production load reports the validated envelope timestamp")
 	for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".previous", ".restore.tmp"]:
