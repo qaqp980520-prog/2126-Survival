@@ -1,6 +1,7 @@
 extends SceneTree
 
 const WorldScene = preload("res://world/SurfaceWorld.tscn")
+const SaveStore = preload("res://systems/SurfaceWorldSaveStore.gd")
 const ORIGIN_CHUNK_ID: String = "surface/chunk_0_0"
 var failures: Array[String] = []
 var world: Node3D
@@ -165,6 +166,19 @@ func _run() -> void:
 	_expect(int(preflight_status_after.get("saved_crop_count", -1)) == int(preflight_status_before.get("saved_crop_count", -2)), "save preflight validation does not mutate the live Crop Registry")
 	var disk_save_path: String = "user://tests/production_surface_world_run654.save"
 	var disk_save_result: Dictionary = world.call("save_game", disk_save_path)
+	if not bool(disk_save_result.get("ok", false)):
+		var diagnostic_envelope: Dictionary = SaveStore.build_envelope(structured_save_result.get("data", {}), now)
+		var diagnostic_text: String = SaveStore.encode_envelope(diagnostic_envelope)
+		var diagnostic_decoded: Variant = JSON.parse_string(diagnostic_text)
+		if diagnostic_decoded is Dictionary and diagnostic_decoded.get("payload", null) is Dictionary:
+			var diagnostic_preflight: Dictionary = world.call("_prepare_structured_save_payload", {
+				"ok": true,
+				"recovery_required": false,
+				"data": diagnostic_decoded["payload"]
+			})
+			print("SAVE_COORDINATOR_ROUNDTRIP_PREFLIGHT: " + JSON.stringify(diagnostic_preflight))
+		else:
+			print("SAVE_COORDINATOR_ROUNDTRIP_PREFLIGHT: envelope decode did not return a payload Dictionary")
 	_expect(bool(disk_save_result.get("ok", false)), "production save coordinator writes a validated world envelope to user storage; result=" + str(disk_save_result))
 	_expect(FileAccess.file_exists(disk_save_path), "production save coordinator creates the primary save file")
 	var disk_load_result: Dictionary = world.call("load_game", disk_save_path)
