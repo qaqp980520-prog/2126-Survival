@@ -203,6 +203,19 @@ func _run() -> void:
 	assert(not rejected_unregistration, "Late expected-node mismatch rejects atomic unregistration")
 	assert(unregister_registry.to_save_dict() == unregister_before, "Rejected atomic unregistration preserves every saved record")
 	assert(unregister_registry.get_registered_ids().size() == 2, "Rejected atomic unregistration keeps both live registrations")
+	# A later participant with invalid live data must fail during preparation,
+	# before the earlier valid participant or any saved record is committed.
+	var saved_before_invalid_late_record: Dictionary = unregister_registry.get("_saved_records").duplicate(true)
+	unregister_gold.max_units = 0
+	var rejected_invalid_late_record: bool = unregister_registry.unregister_veins_atomic(
+		unregister_chunk,
+		{"a-iron": unregister_iron, "z-gold": unregister_gold},
+		now_unix
+	)
+	assert(not rejected_invalid_late_record, "Late invalid participant record rejects atomic unregistration")
+	assert(unregister_registry.get("_saved_records") == saved_before_invalid_late_record, "Late invalid record leaves all saved records unchanged")
+	assert(unregister_registry.get_registered_ids().size() == 2, "Late invalid record leaves both live registrations intact")
+	unregister_gold.max_units = 8
 	assert(unregister_registry.unregister_veins_atomic(
 		unregister_chunk,
 		{"a-iron": unregister_iron, "z-gold": unregister_gold},
