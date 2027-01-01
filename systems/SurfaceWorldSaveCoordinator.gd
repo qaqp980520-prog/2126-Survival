@@ -16,7 +16,7 @@ static func save_world(world: Node, path: String = DEFAULT_SAVE_PATH) -> Diction
 		return {"ok": true, "envelope": SaveStore.build_envelope(payload, saved_at_unix)}
 	var writer := func(envelope: Dictionary) -> Dictionary:
 		var encoded: String = SaveStore.encode_envelope(envelope)
-		return SaveStore.write_atomic(path, encoded, Callable(world, "_validate_saved_payload_for_store"))
+		return SaveStore.write_atomic(path, encoded, Callable(world, "_validate_saved_payload_report"))
 	return world.call("_run_structured_save_pipeline", snapshot, int(Time.get_unix_time_from_system()), builder, writer)
 
 static func load_world(world: Node, path: String = DEFAULT_SAVE_PATH) -> Dictionary:

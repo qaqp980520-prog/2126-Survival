@@ -78,7 +78,10 @@ static func read_valid_file(path: String, payload_validator: Callable) -> Dictio
 		return {"ok": false, "reason": "payload_validator_unavailable", "path": path}
 	var payload: Dictionary = decoded["payload"]
 	var validation_result: Variant = payload_validator.call(payload)
-	if not (validation_result is bool) or not bool(validation_result):
+	if validation_result is Dictionary:
+		if not bool(validation_result.get("ok", false)):
+			return {"ok": false, "reason": "payload_validation_failed", "validation": validation_result.duplicate(true), "path": path}
+	elif not (validation_result is bool) or not bool(validation_result):
 		return {"ok": false, "reason": "payload_validation_failed", "path": path}
 	return {
 		"ok": true,
@@ -124,7 +127,7 @@ static func write_atomic(path: String, envelope_text: String, payload_validator:
 	var verified_temp: Dictionary = read_valid_file(temp_path, payload_validator)
 	if not bool(verified_temp.get("ok", false)):
 		_remove_file_if_present(temp_path)
-		return {"ok": false, "phase": "temp_verify", "reason": str(verified_temp.get("reason", "temp_validation_failed"))}
+		return {"ok": false, "phase": "temp_verify", "reason": str(verified_temp.get("reason", "temp_validation_failed")), "validation": verified_temp.get("validation", {})}
 
 	var backup_path: String = path + ".bak"
 	var backup_temp_path: String = backup_path + ".tmp"
