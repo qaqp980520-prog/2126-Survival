@@ -177,6 +177,9 @@ func _run() -> void:
 				"data": diagnostic_decoded["payload"]
 			})
 			print("SAVE_COORDINATOR_ROUNDTRIP_PREFLIGHT: " + JSON.stringify(diagnostic_preflight))
+			var source_schema_value: Variant = structured_save_result.get("data", {}).get("schema_version", null)
+			var decoded_schema_value: Variant = diagnostic_decoded["payload"].get("schema_version", null)
+			print("SAVE_COORDINATOR_SCHEMA_TYPES: source=" + str(source_schema_value) + " (" + str(typeof(source_schema_value)) + "), decoded=" + str(decoded_schema_value) + " (" + str(typeof(decoded_schema_value)) + ")")
 		else:
 			print("SAVE_COORDINATOR_ROUNDTRIP_PREFLIGHT: envelope decode did not return a payload Dictionary")
 	_expect(bool(disk_save_result.get("ok", false)), "production save coordinator writes a validated world envelope to user storage; result=" + str(disk_save_result))
