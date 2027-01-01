@@ -7,6 +7,7 @@ const UndergroundMineDirectorScript = preload("res://systems/UndergroundMineDire
 const StaminaScript = preload("res://systems/SurvivalStamina.gd")
 const QuickUseScript = preload("res://systems/SurvivalQuickUse.gd")
 const StreamingDiagnosticsPanelScript = preload("res://systems/MineralGridStreamingDiagnosticsPanel.gd")
+const SurfaceWorldSaveCoordinatorScript = preload("res://systems/SurfaceWorldSaveCoordinator.gd")
 const MINE_CHUNK_ID: String = "underground/mine_0_0"
 const MINE_ENTRY_SURFACE: Vector3 = Vector3(1.5, 0.0, 7.5)
 const MINE_ENTRY_SURFACE_RETURN: Vector3 = Vector3(1.5, 2.0, 7.5)
@@ -947,6 +948,20 @@ func _run_structured_save_pipeline(snapshot_result: Variant, saved_at_unix: int,
 	if not (write_ok is bool):
 		return {"ok": false, "reason": "save_writer_returned_ambiguous_result", "recovery_required": true}
 	return write_result
+
+func save_game(path: String = "user://saves/surface_world.save") -> Dictionary:
+	return SurfaceWorldSaveCoordinatorScript.save_world(self, path)
+
+func load_game(path: String = "user://saves/surface_world.save") -> Dictionary:
+	return SurfaceWorldSaveCoordinatorScript.load_world(self, path)
+
+func _validate_saved_payload_for_store(payload: Dictionary) -> bool:
+	var result: Dictionary = _prepare_structured_save_payload({
+		"ok": true,
+		"recovery_required": false,
+		"data": payload
+	})
+	return bool(result.get("ok", false))
 
 func serialize_stream_state_result() -> Dictionary:
 	var result: Dictionary = super.serialize_stream_state_result()
